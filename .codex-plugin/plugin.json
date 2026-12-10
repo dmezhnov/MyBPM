@@ -11,7 +11,8 @@
       "command": "node",
       "args": [
         "./mcp/mybpm-stand.cjs"
-      ]
+      ],
+      "cwd": "."
     }
   },
   "version": "1.5.80"

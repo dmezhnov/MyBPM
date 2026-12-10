@@ -1,10 +1,11 @@
 // .codex-plugin/plugin.json from .claude-plugin/plugin.json.
 //
-// Codex reads a plugin's .codex-plugin/plugin.json before .claude-plugin/plugin.json and
-// starts its stdio MCP servers with the plugin root as cwd, but it does not expand
-// ${CLAUDE_PLUGIN_ROOT} there; Claude Code expands it and starts servers in the
-// project folder. So each agent gets its own manifest, and the Codex one is derived:
-// every "${CLAUDE_PLUGIN_ROOT}/" becomes "./". Run: bun tools/codex-manifest.bun.ts [--check]
+// Codex reads a plugin's .codex-plugin/plugin.json before .claude-plugin/plugin.json, does
+// not expand ${CLAUDE_PLUGIN_ROOT}, and starts a stdio MCP server in the session's folder
+// unless the server has a "cwd", which it resolves against the plugin root (Codex 0.175.0).
+// So each agent gets its own manifest, and the Codex one is derived: every
+// "${CLAUDE_PLUGIN_ROOT}/" becomes "./" and every stdio server gets cwd ".".
+// Run: bun tools/codex-manifest.bun.ts [--check]
 // (--check exits 1 when the committed file differs from what this would write).
 
 export const CLAUDE_MANIFEST = ".claude-plugin/plugin.json";
@@ -20,7 +21,10 @@ export function codexManifest(claudeManifestText: string): string {
                 ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rooted(v)]))
                 : value;
     const manifest = JSON.parse(claudeManifestText) as Record<string, unknown>;
-    const out = { ...manifest, mcpServers: rooted(manifest.mcpServers) };
+    const servers = rooted(manifest.mcpServers) as Record<string, Record<string, unknown>> | undefined;
+    const inPluginRoot = (server: Record<string, unknown>) => ("command" in server ? { ...server, cwd: server.cwd ?? "." } : server);
+    const mcpServers = servers === undefined ? undefined : Object.fromEntries(Object.entries(servers).map(([name, server]) => [name, inPluginRoot(server)]));
+    const out = { ...manifest, mcpServers };
     const text = JSON.stringify(out, null, 2) + "\n";
     if (text.includes("CLAUDE_PLUGIN_ROOT")) throw new Error(`${CLAUDE_MANIFEST}: \${CLAUDE_PLUGIN_ROOT} left outside mcpServers or not followed by "/"`);
     return text;
