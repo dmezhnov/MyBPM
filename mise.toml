@@ -40,6 +40,11 @@ await Bun.write("skills/mybpm-imports/scripts/lint-archive.js", body);
 console.log("skills/mybpm-imports/scripts/lint-archive.js");
 '''
 
+[tasks.codex-manifest]
+description = "Generate .codex-plugin/plugin.json (what Codex installs) from .claude-plugin/plugin.json: the same manifest with every ${CLAUDE_PLUGIN_ROOT}/ as ./, since Codex starts plugin MCP servers in the plugin root and does not expand that variable"
+shell = "bun -e"
+run = 'await Bun.$`bun tools/codex-manifest.bun.ts`;'
+
 [tasks.lint-parity]
 description = "The Python port skills/mybpm-imports/scripts/lint_archive.py against the lintArchive block of MYBPM-IMPORTS.md 0.10 on fuzzed archives (tools/lint-parity.bun.ts): every output must be equal"
 usage = '''
@@ -801,6 +806,8 @@ for (const [name, t] of Object.entries<any>(Bun.TOML.parse(await Bun.file("mise.
   if (size > 112 * 1024) { console.error(`mise.toml task ${name}: body ${size} bytes, over 112 KiB of the 128 KiB argument limit — move a part into its own task`); process.exit(1); }
 }
 await $`mise run skills-check`;
+// the Codex manifest is derived from the Claude one and committed (mise publish regenerates it)
+await $`bun tools/codex-manifest.bun.ts --check`;
 // each SKILL.md names the plugin version it ships with (mise publish writes both) — its own release check compares that
 const pluginVersion = (await Bun.file(".claude-plugin/plugin.json").json()).version;
 for (const skill of ["skills/mybpm-imports/SKILL.md", "skills/mybpm-stand/SKILL.md"]) {
@@ -1221,6 +1228,7 @@ const pluginFile = ".claude-plugin/plugin.json";
 const plugin = await Bun.file(pluginFile).json();
 plugin.version = version;
 await Bun.write(pluginFile, JSON.stringify(plugin, null, 2) + "\n");
+await $`bun tools/codex-manifest.bun.ts`;
 for (const skill of ["skills/mybpm-imports/SKILL.md", "skills/mybpm-stand/SKILL.md"]) {
   const text = await Bun.file(skill).text();
   await Bun.write(skill, text.replace(/(This copy of the skill is version \*\*)[\d.]+(\*\*)/, (_, a, b) => a + version + b));
@@ -1248,6 +1256,11 @@ await $`git fetch origin`;
 // after the next Claude Code restart.
 await $`claude plugin marketplace update mybpm`;
 await $`claude plugin update mybpm@mybpm`;
+// the same for Codex where it is installed: refresh the marketplace snapshot, reinstall from it
+if (Bun.which("codex")) {
+  await $`codex plugin marketplace upgrade mybpm`;
+  await $`codex plugin add mybpm@mybpm`;
+}
 '''
 
 [tasks.bridge]
