@@ -53,6 +53,10 @@ the document first, then ported.
 `mise test`, writes the version into `.claude-plugin/plugin.json`, commits everything and pushes to
 `test`; `.github/workflows/publish.yml` reruns `mise test` there and, only if green, fast-forwards
 `main` (via the `RELEASE_SSH_KEY` deploy key) and creates the release `v<version>` with the skill zips.
+**Every release takes in the open Renovate PRs first**: before `mise publish`, `gh pr list --author app/renovate`;
+merge each one into `test` (`gh pr merge <n> --merge`), then `git pull origin test` into the local branch, so the
+release run of `mise test` is their check (the PRs have no CI of their own). A PR that breaks the run is closed with
+the reason, not left hanging. Versions change only through these PRs, never by hand.
 **After every publish the installed plugin must be updated** so the user has the latest skills at once:
 `mise publish` does it itself after a green CI run (`claude plugin marketplace update mybpm` +
 `claude plugin update mybpm@mybpm`); if the task stopped before that, run both commands by hand, then

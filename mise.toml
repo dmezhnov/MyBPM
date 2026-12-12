@@ -96,7 +96,7 @@ console.log("dist/mcp/mybpm-stand.mcpb");
 '''
 
 [tasks.plugin-zip]
-description = "Pack the whole plugin for Upload plugin (claude.ai, Claude Desktop; ChatGPT Plugins → Add → Upload plugin archive) into dist/plugin/mybpm-plugin.zip: one top folder mybpm/ with .claude-plugin/plugin.json (mcpServers as the path ./.mcp.json, which ChatGPT requires), .mcp.json, the icon assets/icon.png, both skills (each with its document beside SKILL.md, the lint script) and mcp/mybpm-stand.cjs"
+description = "Pack the whole plugin for Upload plugin (claude.ai, Claude Desktop; ChatGPT Plugins → Add → Upload plugin archive) into dist/plugin/mybpm-plugin.zip: one top folder mybpm/ with .claude-plugin/plugin.json (mcpServers as the path ./.mcp.json, which ChatGPT requires; an interface block with the name and icon for ChatGPT), .mcp.json, the icon assets/icon.png, both skills (each with its document beside SKILL.md, the lint script) and mcp/mybpm-stand.cjs"
 shell = "bun -e"
 run = '''
 import { $ } from "bun";
@@ -111,6 +111,9 @@ await $`mise run mcp-build`.quiet();
 const manifest = JSON.parse(await Bun.file(".claude-plugin/plugin.json").text());
 const mcpJson = JSON.stringify({ mcpServers: manifest.mcpServers }, null, 2) + "\n";
 manifest.mcpServers = "./.mcp.json";
+// ChatGPT draws the plugin's name and icon from OpenAI's interface block, not from Claude's icon; Claude Code only
+// warns about the unknown key, so it goes into the zip and not into the repository manifest
+manifest.interface = { displayName: "MyBPM", logo: manifest.icon, composerIcon: manifest.icon };
 const files = [["mcp/mybpm-stand.cjs", "mcp/mybpm-stand.cjs"], [manifest.icon.replace(/^\.\//, ""), manifest.icon]];
 for (const [name, doc] of [["mybpm-imports", "MYBPM-IMPORTS.md"], ["mybpm-stand", "MYBPM-UI-API.md"]]) {
   for (const p of [...new Bun.Glob("**/*").scanSync(`skills/${name}`)].sort()) files.push([`skills/${name}/${p}`, `skills/${name}/${p}`]);
@@ -807,6 +810,7 @@ async function pluginZipProblems(root) {
     if (server?.command !== "node" || server.args?.[0] !== "${CLAUDE_PLUGIN_ROOT}/mcp/mybpm-stand.cjs") problems.push(`${manifest.mcpServers}: mybpm-stand is ${JSON.stringify(server)}`);
   }
   const icon = typeof manifest.icon === "string" ? Bun.file(`${root}/${manifest.icon}`) : undefined;
+  if (manifest.interface?.logo !== manifest.icon || manifest.interface?.composerIcon !== manifest.icon) problems.push(`interface ${JSON.stringify(manifest.interface)} does not name the icon for ChatGPT`);
   if (!icon || !(await icon.exists())) problems.push(`icon ${JSON.stringify(manifest.icon)} is not a file in the zip`);
   else {
     // PNG: the signature, then IHDR with width and height as big-endian u32 at bytes 16 and 20
