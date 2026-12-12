@@ -96,7 +96,7 @@ console.log("dist/mcp/mybpm-stand.mcpb");
 '''
 
 [tasks.plugin-zip]
-description = "Pack the whole plugin for Customize → Plugins → Add → Upload plugin (claude.ai, Claude Desktop) into dist/plugin/mybpm-plugin.zip: one top folder mybpm/ with .claude-plugin/plugin.json, both skills (each with its document beside SKILL.md, the lint script) and mcp/mybpm-stand.cjs"
+description = "Pack the whole plugin for Upload plugin (claude.ai, Claude Desktop; ChatGPT Plugins → Add → Upload plugin archive) into dist/plugin/mybpm-plugin.zip: one top folder mybpm/ with .claude-plugin/plugin.json (mcpServers as the path ./.mcp.json, which ChatGPT requires), .mcp.json, the icon assets/icon.png, both skills (each with its document beside SKILL.md, the lint script) and mcp/mybpm-stand.cjs"
 shell = "bun -e"
 run = '''
 import { $ } from "bun";
@@ -104,13 +104,23 @@ import { zip } from "./tools/zip.ts";
 await $`mise run skills-check`.quiet();
 await $`mise run skills-gen`.quiet();
 await $`mise run mcp-build`.quiet();
-// plugin.json only: marketplace.json describes the repository, not the plugin
-const files = [[".claude-plugin/plugin.json", ".claude-plugin/plugin.json"], ["mcp/mybpm-stand.cjs", "mcp/mybpm-stand.cjs"]];
+// plugin.json only: marketplace.json describes the repository, not the plugin.
+// ChatGPT's «Upload plugin archive» refuses an inline mcpServers object (it wants a path), Claude takes both:
+// the zip's manifest points at ./.mcp.json beside it, the repository keeps the inline object (a .mcp.json at
+// the repository root would also be read as this project's own MCP servers)
+const manifest = JSON.parse(await Bun.file(".claude-plugin/plugin.json").text());
+const mcpJson = JSON.stringify({ mcpServers: manifest.mcpServers }, null, 2) + "\n";
+manifest.mcpServers = "./.mcp.json";
+const files = [["mcp/mybpm-stand.cjs", "mcp/mybpm-stand.cjs"], [manifest.icon.replace(/^\.\//, ""), manifest.icon]];
 for (const [name, doc] of [["mybpm-imports", "MYBPM-IMPORTS.md"], ["mybpm-stand", "MYBPM-UI-API.md"]]) {
   for (const p of [...new Bun.Glob("**/*").scanSync(`skills/${name}`)].sort()) files.push([`skills/${name}/${p}`, `skills/${name}/${p}`]);
   files.push([`skills/${name}/${doc}`, doc]);
 }
-const entries = [];
+const text = (s) => new TextEncoder().encode(s);
+const entries = [
+  { name: "mybpm/.claude-plugin/plugin.json", data: text(JSON.stringify(manifest, null, 2) + "\n") },
+  { name: "mybpm/.mcp.json", data: text(mcpJson) },
+];
 for (const [inZip, src] of files) entries.push({ name: `mybpm/${inZip}`, data: await Bun.file(src).bytes() });
 await $`rm -rf dist/plugin`;
 await Bun.write("dist/plugin/mybpm-plugin.zip", zip(entries));
@@ -787,10 +797,34 @@ for (const want of ["mybpm/.claude-plugin/plugin.json", "mybpm/mcp/mybpm-stand.c
   if (!(await Bun.file(`dist/mcp-test/plugin/${want}`).exists())) { console.error(`dist/plugin/mybpm-plugin.zip: no ${want}`); process.exit(1); }
 }
 if ((await $`ls -A dist/mcp-test/plugin`.text()).trim() !== "mybpm") { console.error("dist/plugin/mybpm-plugin.zip: more than one top-level entry"); process.exit(1); }
+// ChatGPT's «Upload plugin archive» refuses a manifest whose mcpServers is not a string; the server lives in the file it names
+async function pluginZipProblems(root) {
+  const problems = [];
+  const manifest = await Bun.file(`${root}/.claude-plugin/plugin.json`).json();
+  if (typeof manifest.mcpServers !== "string" || !manifest.mcpServers.startsWith("./")) problems.push(`mcpServers is ${JSON.stringify(manifest.mcpServers)}, not a ./ path`);
+  else {
+    const server = (await Bun.file(`${root}/${manifest.mcpServers}`).json()).mcpServers?.["mybpm-stand"];
+    if (server?.command !== "node" || server.args?.[0] !== "${CLAUDE_PLUGIN_ROOT}/mcp/mybpm-stand.cjs") problems.push(`${manifest.mcpServers}: mybpm-stand is ${JSON.stringify(server)}`);
+  }
+  const icon = typeof manifest.icon === "string" ? Bun.file(`${root}/${manifest.icon}`) : undefined;
+  if (!icon || !(await icon.exists())) problems.push(`icon ${JSON.stringify(manifest.icon)} is not a file in the zip`);
+  else {
+    // PNG: the signature, then IHDR with width and height as big-endian u32 at bytes 16 and 20
+    const head = new DataView((await icon.slice(0, 24).arrayBuffer()));
+    const isPng = head.byteLength === 24 && head.getUint32(0) === 0x89504e47 && head.getUint32(12) === 0x49484452;
+    const [w, h] = isPng ? [head.getUint32(16), head.getUint32(20)] : [0, 0];
+    if (!isPng || w !== h || w < 512 || w > 2048) problems.push(`icon ${manifest.icon} is ${isPng ? `${w}x${h}` : "not a PNG"}: Claude wants a square PNG of 512 to 2048 px`);
+  }
+  return problems;
+}
+const zipProblems = await pluginZipProblems("dist/mcp-test/plugin/mybpm");
+if (zipProblems.length) { console.error(`dist/plugin/mybpm-plugin.zip: ${zipProblems.join("; ")}`); process.exit(1); }
 if ((await $`which claude`.nothrow().quiet()).exitCode === 0) await $`claude plugin validate dist/mcp-test/plugin/mybpm`.quiet();
 const fromZip = await $`bun tools/mcp-client.bun.ts call archive_lint ${JSON.stringify({ path: zipFile })} --server dist/mcp-test/plugin/mybpm/mcp/mybpm-stand.cjs --json`.env(env).nothrow().quiet();
 const zipRow = JSON.parse(fromZip.stdout.toString() || "[]")[0];
 if (!zipRow?.result?.lint || !String(zipRow.result.lint).trim().split("\n").every((l) => l === "form lint: OK" || l.startsWith("REMINDER "))) { console.error(`plugin zip server: archive_lint answered ${JSON.stringify(zipRow)}\n${fromZip.stderr}`); process.exit(1); }
+// plugin_update on each way a copy is installed (needs the .mcpb built above)
+await $`bun tools/plugin-update-test.bun.ts`;
 '''
 
 [tasks.test]

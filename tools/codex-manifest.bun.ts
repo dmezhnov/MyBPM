@@ -4,7 +4,8 @@
 // not expand ${CLAUDE_PLUGIN_ROOT}, and starts a stdio MCP server in the session's folder
 // unless the server has a "cwd", which it resolves against the plugin root (Codex 0.175.0).
 // So each agent gets its own manifest, and the Codex one is derived: every
-// "${CLAUDE_PLUGIN_ROOT}/" becomes "./" and every stdio server gets cwd ".".
+// "${CLAUDE_PLUGIN_ROOT}/" becomes "./", every stdio server gets cwd "." and Claude's icon
+// becomes interface.logo and interface.composerIcon.
 // Run: bun tools/codex-manifest.bun.ts [--check]
 // (--check exits 1 when the committed file differs from what this would write).
 
@@ -24,7 +25,9 @@ export function codexManifest(claudeManifestText: string): string {
     const servers = rooted(manifest.mcpServers) as Record<string, Record<string, unknown>> | undefined;
     const inPluginRoot = (server: Record<string, unknown>) => ("command" in server ? { ...server, cwd: server.cwd ?? "." } : server);
     const mcpServers = servers === undefined ? undefined : Object.fromEntries(Object.entries(servers).map(([name, server]) => [name, inPluginRoot(server)]));
-    const out = { ...manifest, mcpServers };
+    // Codex draws a plugin icon from interface.logo / interface.composerIcon, Claude from icon
+    const icon = typeof manifest.icon === "string" ? manifest.icon : undefined;
+    const out = { ...manifest, mcpServers, ...(icon === undefined ? {} : { interface: { ...(manifest.interface as object | undefined), logo: icon, composerIcon: icon } }) };
     const text = JSON.stringify(out, null, 2) + "\n";
     if (text.includes("CLAUDE_PLUGIN_ROOT")) throw new Error(`${CLAUDE_MANIFEST}: \${CLAUDE_PLUGIN_ROOT} left outside mcpServers or not followed by "/"`);
     return text;

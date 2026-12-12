@@ -70,6 +70,10 @@ from the URL: `https://github.com/dmezhnov/MyBPM/issues/new?template=<form>&titl
 | `missing-tool` | `missing-tool.yml`, `missing-tool` | `action`, `workaround`, `proposal` |
 | `plugin-bug` | `plugin-bug.yml`, `plugin-bug` | `tool`, `call`, `expected`, `actual`, `where` |
 
+**The issue is about this plugin, not the platform**: it goes to the plugin's repository `dmezhnov/MyBPM` (the two
+documents, the skills, the lint, the MCP tools), never to the MyBPM vendor. A platform defect is filed here only as
+what the plugin must document or work around; reporting it to the vendor is the user's own business.
+
 The `mybpm-stand` MCP server's `platform_report` (`kind` = the first column) builds that URL and refuses a text
 that names the user's own stands or accounts.
 
@@ -1235,8 +1239,13 @@ do is plain HTTP by §0U.4.
     `[mcp_servers.mybpm-stand]` with `command = "node"`, `args = ["<absolute path>/mybpm-stand.cjs"]` and
     `tool_timeout_sec = 300` (an import waits for the stand longer than the default 60 s); in the app or the
     extension: ⚙ → MCP servers → name, **STDIO**, the same command → Save → Restart. `/mcp` in the CLI lists it.
-  - **ChatGPT** (web, desktop, mobile) never starts a program on the user's machine: it reaches only an MCP
-    server over HTTPS, as a custom connector in **developer mode** — a workspace feature (Business,
+  - **ChatGPT.** The skills alone, in any ChatGPT: Plugins → **Skills** → Add → upload
+    `https://github.com/dmezhnov/MyBPM/releases/latest/download/mybpm-imports.zip` and `…/mybpm-stand.zip`
+    (each skill with its document) [C]. The whole plugin: Plugins → Add → **Upload plugin archive** →
+    `mybpm-plugin.zip` [C]; a plugin with a local MCP server is **Desktop only** — its page offers «Open in
+    desktop app» and its skills do not load in ChatGPT on the web [I]; the ChatGPT desktop app (macOS, Windows)
+    starts the server itself [U]. ChatGPT on the web or mobile never starts a program on the user's machine: it
+    reaches only an MCP server over HTTPS, as a custom connector in **developer mode** — a workspace feature (Business,
     Enterprise, Edu; the admin turns it on), not on the Free plan [I]. A server on the user's machine gets
     there through OpenAI's **Secure MCP Tunnel**: the `tunnel-client` daemon (github.com/openai/tunnel-client)
     starts the stdio server itself and keeps an outbound connection to OpenAI — `tunnel-client init --sample
@@ -1270,8 +1279,15 @@ do is plain HTTP by §0U.4.
   <old> …» naming the update steps of the way it was installed (Desktop account plugin, Upload plugin, `.mcpb`,
   Claude Code, the Code mode of Claude Desktop — worded for Desktop, told apart by `CLAUDE_CODE_ENTRYPOINT=claude-desktop` [I] —,
   a checkout, an unzipped `.mcpb`; the new version already installed on the computer → only the restart) and the warning block to open the reply with — `> ⚠️ **A new version of the MyBPM plugin is out:
-  <new>** (you have <old>).` + `> To update: …`, in the user's language [C]. Show it, then go on with the task; GitHub out of reach →
-  no note, nothing else changes [C].
+  <new>** (you have <old>).` + `> To update: …`, in the user's language [C]. GitHub out of reach → no note, nothing else
+  changes [C].
+- **The assistant updates the plugin itself.** The note says to call `plugin_update` at once, without asking
+  (it changes only the plugin's own files) [C]. Claude Code and the Code mode of Claude Desktop: it runs
+  `claude plugin marketplace update mybpm` and `claude plugin update mybpm@mybpm`; a checkout: `git pull
+  --ff-only`; an unzipped `.mcpb`: downloads the release `.mcpb` and unzips it over the same folder [C]. A Claude
+  Desktop account plugin or extension is updated only from the Desktop window: the answer carries the steps for
+  the user [C]. The answer's `block` opens the reply; the new version runs after the restart it names (the
+  running server keeps the old code) [C]. Then go on with the task.
 
 - **Accounts stay with the server, never in the chat.** An account = a login on a stand host; the server keeps
   several, **all equal — none is the default**. `stand_list` asks each one live: name, host, login, `alive` or
@@ -1452,6 +1468,7 @@ do is plain HTTP by §0U.4.
 | `process_run_ways` ✎ | WHEN the process starts: set / remove run ways in one draft | §5f «Run ways» |
 | `process_steps` | where a process record is: each step's figure and state; `over` counts a `STOPPED` Timer as alive; `removed` = the record is `REMOVED` | §5f run-time controller, trap 107 |
 | `process_push` ✎ | a stuck record on: forward along an arrow, retry a failed step, stop a standing one (a stopped Timer still fires), terminate all and go on from an arrow (into an Exit = the run ends, into a Timer = re-armed) | §5f run-time controller, traps 97, 107 |
+| `plugin_update` | this copy of the plugin to the latest release where a program can; else the user's steps | «The assistant updates the plugin itself» |
 | `platform_report` | a prefilled GitHub issue: a discrepancy, a documentation gap, a missing tool, a plugin bug (nothing is sent) | the rule at the top |
 | `notifications_read` / `notifications_clear` ✎ | the bell, by id | `v2/user-notification/*` |
 | `stand_read` | any read method (`load-` `count-` `verify-` `get-` `find-` `search-`) in the envelope of §0U.2 | §0U.3 |

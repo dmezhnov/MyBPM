@@ -129,6 +129,10 @@ from the URL: `https://github.com/dmezhnov/MyBPM/issues/new?template=<form>&titl
 | `missing-tool` | `missing-tool.yml`, `missing-tool` | `action`, `workaround`, `proposal` |
 | `plugin-bug` | `plugin-bug.yml`, `plugin-bug` | `tool`, `call`, `expected`, `actual`, `where` |
 
+**The issue is about this plugin, not the platform**: it goes to the plugin's repository `dmezhnov/MyBPM` (the two
+documents, the skills, the lint, the MCP tools), never to the MyBPM vendor. A platform defect is filed here only as
+what the plugin must document or work around; reporting it to the vendor is the user's own business.
+
 The `mybpm-stand` MCP server's `platform_report` (`kind` = the first column) builds that URL and refuses a text
 that names the user's own stands or accounts.
 

@@ -13,14 +13,16 @@ without one, search the file for the heading text.
 
 ## Is this copy the latest? — once per conversation, first
 
-This copy of the skill is version **1.5.81**. Before the first answer of a conversation:
+This copy of the skill is version **1.5.82**. Before the first answer of a conversation:
 
 - the `mybpm-stand` MCP tools connected → nothing to fetch: the server compares itself with the latest
   release, and its first answer (and every `stand_list`) carries a «NOTE for the assistant» when a newer one is
-  out — pass it on with the update steps it names.
+  out — call `plugin_update` at once, without asking (it updates the plugin where a program can), and open your
+  reply with the block it returns.
 - not connected, and you can fetch a URL (a web fetch tool, or a shell with network) → read
   `https://raw.githubusercontent.com/dmezhnov/MyBPM/main/.claude-plugin/plugin.json`; its `version` higher
-  than this copy's → tell the user before the task, with the update steps of their install below.
+  than this copy's → update it yourself where you can, else tell the user before the task, with the update steps
+  of their install below.
 - the URL out of reach → go on silently. Never hold the task back for this check.
 
 Show it as a warning block at the very top of your reply, in the user's language, then the answer:
@@ -28,7 +30,9 @@ Show it as a warning block at the very top of your reply, in the user's language
     > ⚠️ **A new version of the MyBPM plugin is out: <new>** (you have <old>).
     > To update: <the steps of their install>.
 
-Update steps by how it was installed (unsure → give the user the first two):
+Update steps by how it was installed (unsure → give the user the first two). With a shell on the user's computer
+run the Claude Code commands or the `git pull` yourself and tell the user only the restart; the other installs
+need the user's hands:
 
 - Claude Desktop / claude.ai, plugin from the marketplace (it does not update by itself): Customize → Plugins → Yours → Mybpm in the plugin list → ⋯ → Check for updates → the «Update» button becomes active → press it — the skills are new at once; restart Desktop so the server's tools run the new code too.
 - Claude Code in a terminal or an IDE: `claude plugin marketplace update mybpm`, `claude plugin update mybpm@mybpm`, restart Claude Code.
@@ -93,15 +97,16 @@ than the document says (`discrepancy`); the document is silent and you had to fi
 or a script broke its own contract (`plugin-bug`). Not when the CURRENT document or tool list already has it — that is
 your miss. Only on the latest release (the version check above shows no newer one); search the open reports, then —
 with the user's OK, the repository is public — prepare it (placeholders for every host, company, login and person, no
-record data). The rule, the forms and their fields are in the paragraph «Report to the repository» at the top of
+record data). The issue is about this plugin (repository `dmezhnov/MyBPM`: documents, skills, lint, tools), never a
+report to the MyBPM platform vendor. The rule, the forms and their fields are in the paragraph «Report to the repository» at the top of
 `MYBPM-UI-API.md`; the MCP server connected → `platform_report` (`kind`) builds the URL and the user presses «Submit new issue».
 
 **Not connected (no `stand_*` tool among yours) and the task touches a stand → tell the user in your first
 reply and give them the install steps for THEIR client — you cannot install it yourself** (the client's own
 dialog or config, which the user confirms; in a web or desktop chat your code runs in a cloud sandbox). The steps
 per client are the first bullet of `### 0U.8 The mybpm-stand MCP server` — the server file (a checkout of
-`dmezhnov/MyBPM` or the unzipped `mybpm-stand.mcpb`), then Codex (`codex mcp add`), ChatGPT (developer mode +
-Secure MCP Tunnel; none on the Free plan), any other stdio client; for Claude: Claude Desktop (Chat, Cowork) — Customize → Plugins →
+`dmezhnov/MyBPM` or the unzipped `mybpm-stand.mcpb`), then Codex (`codex mcp add`), ChatGPT (the desktop app: Plugins → Add →
+Upload plugin archive `mybpm-plugin.zip`; the web: developer mode + Secure MCP Tunnel, none on the Free plan), any other stdio client; for Claude: Claude Desktop (Chat, Cowork) — Customize → Plugins →
 «+ Add» → Add marketplace `dmezhnov/MyBPM` (adds only the catalogue), then Plugins → Discover → «+» on Mybpm →
 Continue, then a new chat (or Upload plugin with
 `https://github.com/dmezhnov/MyBPM/releases/latest/download/mybpm-plugin.zip` — a fixed version); the account

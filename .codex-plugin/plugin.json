@@ -5,6 +5,7 @@
     "name": "dmezhnov"
   },
   "repository": "https://github.com/dmezhnov/MyBPM",
+  "icon": "./assets/icon.png",
   "skills": "./skills/",
   "mcpServers": {
     "mybpm-stand": {
@@ -15,5 +16,9 @@
       "cwd": "."
     }
   },
-  "version": "1.5.81"
+  "version": "1.5.82",
+  "interface": {
+    "logo": "./assets/icon.png",
+    "composerIcon": "./assets/icon.png"
+  }
 }

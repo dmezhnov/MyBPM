@@ -938,7 +938,7 @@ async function exportBos(s, ids, o = {}) {
   }
 }
 var seenAtStart = new Map;
-var OFFLINE = new Set(["stand_list", "stand_accounts", "stand_remove", "archive_put", "archive_lint", "platform_report"]);
+var OFFLINE = new Set(["plugin_update", "stand_list", "stand_accounts", "stand_remove", "archive_put", "archive_lint", "platform_report"]);
 async function baseline(t, args) {
   if (OFFLINE.has(t.name))
     return;
@@ -4772,8 +4772,13 @@ var tools = [
     }
   },
   {
+    name: "plugin_update",
+    description: "Update this copy of the mybpm plugin to the latest release, where a program can: Claude Code (also the Code mode of Claude Desktop) runs `claude plugin marketplace update` + `claude plugin update`, a checkout of the repository `git pull --ff-only`, a server unzipped from mybpm-stand.mcpb gets the new .mcpb unzipped over it. A Claude Desktop account plugin or extension only its own window updates: the answer gives the user the steps. Call it, without asking, as soon as a «NOTE for the assistant» says a newer release is out; it changes only the plugin's own files. Open your reply with the `block` it returns (in the user's language): the new version runs after the restart it names.",
+    run: async () => updatePlugin()
+  },
+  {
     name: "platform_report",
-    description: `A prefilled GitHub issue of the plugin repository for the user to submit under their own account (nothing is sent by this tool). File one, in the same reply, whenever: ${Object.entries(REPORT_KINDS).map(([k, v]) => `${k} — ${v.when}`).join("; ")}. First check the CURRENT documents and tool list: a fact or tool that is there is your miss, not a report. Refuses on an outdated copy (update first — it may be fixed) and when the text names the user's stands, logins, people or companies: de-identify to placeholders (\`<stand>\`, \`<company-a>\`, …) and keep record data out. Search existing issues first (\`search\` url; a known one gets a comment). One fact / one tool per issue. Show the user the text and give them the url; open:true only when they ask.`,
+    description: `A prefilled GitHub issue of THIS PLUGIN's repository dmezhnov/MyBPM (its documents, skills, lint and tools) for the user to submit under their own account (nothing is sent by this tool) — never a report to the MyBPM platform or its vendor: a platform defect goes in only as what the plugin must document or work around. File one, in the same reply, whenever: ${Object.entries(REPORT_KINDS).map(([k, v]) => `${k} — ${v.when}`).join("; ")}. First check the CURRENT documents and tool list: a fact or tool that is there is your miss, not a report. Refuses on an outdated copy (update first — it may be fixed) and when the text names the user's stands, logins, people or companies: de-identify to placeholders (\`<stand>\`, \`<company-a>\`, …) and keep record data out. Search existing issues first (\`search\` url; a known one gets a comment). One fact / one tool per issue. Show the user the text and give them the url; open:true only when they ask.`,
     props: {
       kind: { type: "string", enum: Object.keys(REPORT_KINDS), description: "What is reported (default discrepancy); each kind takes its own fields below" },
       title: { type: "string", description: "One line: what is wrong or missing" },
@@ -5386,7 +5391,7 @@ var version = (() => {
   return "dev";
 })();
 var LATEST_URL = process.env.MYBPM_LATEST_URL ?? "https://raw.githubusercontent.com/dmezhnov/MyBPM/main/.claude-plugin/plugin.json";
-var RELEASE = "https://github.com/dmezhnov/MyBPM/releases/latest/download";
+var RELEASE = process.env.MYBPM_RELEASE_URL ?? "https://github.com/dmezhnov/MyBPM/releases/latest/download";
 var newer = (a, b) => {
   const [x, y] = [a, b].map((v) => v.split(".").map(Number));
   for (let i = 0;i < 3; i++)
@@ -5400,24 +5405,111 @@ var latestCheck = version === "dev" || !LATEST_URL ? Promise.resolve() : fetch(L
   if (typeof j?.version === "string" && /^\d+\.\d+\.\d+$/.test(j.version))
     latest = j.version;
 }).catch(() => {});
-function updateHow() {
+function install() {
   const p = HERE.replace(/\\/g, "/");
   if (import_node_fs.existsSync(import_node_path.join(HERE, "..", "manifest.json")))
-    return p.includes("/Claude Extensions/") ? `a Claude Desktop extension: download ${RELEASE}/mybpm-stand.mcpb, open it and Install (replaces the old one), then restart Desktop` : `the server unzipped from mybpm-stand.mcpb (${import_node_path.dirname(HERE)}): download ${RELEASE}/mybpm-stand.mcpb, unzip it again over that folder, then restart the client that runs it ` + "(a Claude Desktop extension instead: open the downloaded file and Install, then restart Desktop)";
+    return p.includes("/Claude Extensions/") ? "extension" : "unzipped";
   if (p.includes("/local-agent-mode-sessions/") || process.env.CLAUDE_CODE_ENTRYPOINT === "local-agent")
-    return "the Claude Desktop account plugin: Customize → Plugins → Yours → Mybpm in the plugin list → ⋯ → Check for updates → the «Update» button becomes active → press it (the skills are new at once), then quit Desktop fully and start it again so these tools run the new code " + `(installed with Upload plugin instead: upload ${RELEASE}/mybpm-plugin.zip again)`;
-  if (p.includes("/.claude/plugins/")) {
-    const desktop = /^claude-desktop/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "");
-    const restart = desktop ? "quit Claude Desktop fully and start it again" : "restart Claude Code";
-    if (latest && import_node_fs.existsSync(import_node_path.join(HERE, "..", "..", latest)))
-      return `${latest} is already installed on this computer — only ${restart}`;
-    const cmds = "`claude plugin marketplace update mybpm`, then `claude plugin update mybpm@mybpm`";
-    return desktop ? `Claude Desktop, Code mode: in any terminal on this computer run ${cmds}, then ${restart}` : `Claude Code: ${cmds}, then ${restart}`;
+    return "account";
+  if (p.includes("/.claude/plugins/"))
+    return /^claude-desktop/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "") ? "registry-desktop" : "registry";
+  return "checkout";
+}
+var restartOf = (i) => i === "registry-desktop" || i === "extension" || i === "account" ? "quit Claude Desktop fully and start it again" : i === "registry" ? "restart Claude Code" : "restart the client that runs the server";
+function updateHow() {
+  const i = install(), restart = restartOf(i);
+  const cmds = "`claude plugin marketplace update mybpm`, then `claude plugin update mybpm@mybpm`";
+  switch (i) {
+    case "extension":
+      return `a Claude Desktop extension: download ${RELEASE}/mybpm-stand.mcpb, open it and Install (replaces the old one), then restart Desktop`;
+    case "unzipped":
+      return `the server unzipped from mybpm-stand.mcpb (${import_node_path.dirname(HERE)}): download ${RELEASE}/mybpm-stand.mcpb, unzip it again over that folder, then ${restart} ` + "(a Claude Desktop extension instead: open the downloaded file and Install, then restart Desktop)";
+    case "account":
+      return "the Claude Desktop account plugin: Customize → Plugins → Yours → Mybpm in the plugin list → ⋯ → Check for updates → the «Update» button becomes active → press it (the skills are new at once), then quit Desktop fully and start it again so these tools run the new code " + `(installed with Upload plugin instead: upload ${RELEASE}/mybpm-plugin.zip again)`;
+    case "registry":
+    case "registry-desktop":
+      if (latest && import_node_fs.existsSync(import_node_path.join(HERE, "..", "..", latest)))
+        return `${latest} is already installed on this computer — only ${restart}`;
+      return i === "registry-desktop" ? `Claude Desktop, Code mode: in any terminal on this computer run ${cmds}, then ${restart}` : `Claude Code: ${cmds}, then ${restart}`;
+    case "checkout":
+      return `a checkout of the MyBPM repository (${import_node_path.dirname(HERE)}): \`git pull\` in it, then ${restart}`;
+    default:
+      return `download ${RELEASE}/mybpm-plugin.zip and install it the way this copy was installed`;
   }
-  return `a checkout of the MyBPM repository (${import_node_path.dirname(HERE)}): \`git pull\` in it, then restart the client that runs the server`;
+}
+function runChecked(cmd, args, cwd) {
+  try {
+    return import_node_child_process.execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120000, shell: process.platform === "win32" }).trim();
+  } catch (e) {
+    throw new Error(`${cmd} ${args.join(" ")} failed (exit ${e.status ?? e.code}): ${String(e.stderr ?? e.message).trim()}`);
+  }
+}
+async function unzipRelease(root) {
+  const r = await fetch(`${RELEASE}/mybpm-stand.mcpb`, { signal: AbortSignal.timeout(120000) });
+  if (!r.ok)
+    throw new Error(`${RELEASE}/mybpm-stand.mcpb answered ${r.status}`);
+  const entries = unzip(Buffer.from(await r.arrayBuffer())).filter((e) => !e.name.endsWith("/"));
+  const bad = entries.find((e) => e.name.startsWith("/") || e.name.split(/[\\/]/).includes(".."));
+  if (bad)
+    throw new Error(`mybpm-stand.mcpb holds an entry outside its folder: ${bad.name}`);
+  for (const e of entries) {
+    import_node_fs.mkdirSync(import_node_path.dirname(import_node_path.join(root, e.name)), { recursive: true });
+    import_node_fs.writeFileSync(import_node_path.join(root, e.name), e.data);
+  }
+  return entries.length;
+}
+async function updatePlugin() {
+  await latestCheck;
+  if (!latest)
+    return { updated: false, version, why: "the latest release could not be read (GitHub out of reach) — nothing changed" };
+  if (!newer(latest, version))
+    return { updated: false, version, why: `this copy ${version} is the latest release` };
+  const i = install(), restart = restartOf(i);
+  const done = (did) => ({
+    updated: true,
+    from: version,
+    to: latest,
+    did,
+    block: `> ⚠️ **The MyBPM plugin is updated: ${version} → ${latest}.**
+> To finish: ${restart} — the skills and these tools run the new version after that.`
+  });
+  switch (i) {
+    case "registry":
+    case "registry-desktop": {
+      if (import_node_fs.existsSync(import_node_path.join(HERE, "..", "..", latest)))
+        return done([`${latest} was already installed on this computer`]);
+      const claude = process.env.MYBPM_CLAUDE_BIN ?? "claude";
+      return done([runChecked(claude, ["plugin", "marketplace", "update", "mybpm"]), runChecked(claude, ["plugin", "update", "mybpm@mybpm"])].filter(Boolean));
+    }
+    case "checkout": {
+      const root = import_node_path.dirname(HERE);
+      return done([runChecked("git", ["pull", "--ff-only"], root) || `git pull --ff-only in ${root}`]);
+    }
+    case "unzipped": {
+      const root = import_node_path.dirname(HERE);
+      return done([`${await unzipRelease(root)} files of ${RELEASE}/mybpm-stand.mcpb written over ${root}`]);
+    }
+    case "extension":
+    case "account":
+      return {
+        updated: false,
+        from: version,
+        to: latest,
+        why: "this copy lives in Claude Desktop, which only its own window updates",
+        block: `> ⚠️ **A new version of the MyBPM plugin is out: ${latest}** (you have ${version}).
+> To update: ${updateHow()}.`
+      };
+    default:
+      return { updated: false, from: version, to: latest, why: `unknown install kind ${i}`, block: `> ⚠️ **A new version of the MyBPM plugin is out: ${latest}** (you have ${version}).
+> To update: ${updateHow()}.` };
+  }
 }
 var releaseTold = false;
 async function releaseNote(t) {
+  if (t.name === "plugin_update") {
+    releaseTold = true;
+    return;
+  }
   if (releaseTold && t.name !== "stand_list")
     return;
   if (!releaseTold)
@@ -5425,12 +5517,12 @@ async function releaseNote(t) {
   releaseTold = true;
   if (!latest || !newer(latest, version))
     return;
-  return `NOTE for the assistant: the mybpm plugin ${latest} is out, this copy is ${version}. Open your reply with this warning block, in the user's language, ` + `then the answer (go on with the task on this copy):
+  return `NOTE for the assistant: the mybpm plugin ${latest} is out, this copy is ${version}. Call the tool plugin_update now, without asking the user ` + `(it changes only this plugin's own files), and open your reply with the block it returns, in the user's language, then the answer ` + `(go on with the task on this copy). If you cannot call it, open your reply with:
 
 > ⚠️ **A new version of the MyBPM plugin is out: ${latest}** (you have ${version}).
 > To update: ${updateHow()}.`;
 }
-var INSTRUCTIONS = "Drives a running MyBPM stand. Platform knowledge is in the mybpm-stand / mybpm-imports skills " + "(MYBPM-UI-API.md, MYBPM-IMPORTS.md) — read them; these tools only do the calls. Several stand accounts may be kept: " + "all accounts are equal: start with stand_list (each one asked live); one account → it is used by itself; several and the user " + "has not said which in this conversation → ask them, then pass `stand` (a name or a host) on every call. A new account or a " + "re-login goes through stand_accounts (a local page — give the user its link, open their browser only when they ask; never ask for a password in the chat); " + "an account of a LOCAL stand (localhost) may instead be added, changed or logged in again with stand_account_save, which takes the password. " + "An account saved with a remembered password logs in again by itself when its session expires. Before a write, name the account, stand and company in the question. " + "Write tools (import_apply, import_rollback, import_cancel, bo_create, bo_fields_save, bo_code_set, bo_delete, co_build, rights_save, menu_save, menu_delete, filter_save, kanban_card_save, record_save, record_delete, record_participants, person_invite, xlsx_import with confirm, script_write, scripts_wire, script_version, process_edit, process_version, process_run_ways, process_push, notifications_clear, stand_call) change the stand: get the user's OK first. " + "An archive you built where the stand is unreachable goes in with archive_put, then import_analyze → import_apply. " + "Finish a session by clearing the notifications your work raised (notifications_read → notifications_clear). " + "A result that ends with «NOTE for the assistant» about a newer release: open your reply with the warning block it gives, then go on. " + "The stand behaves unlike the documents say, the documents are silent and you had to probe, a task needed a tool the plugin lacks, or a tool broke its own contract → platform_report (kind discrepancy / doc-gap / missing-tool / plugin-bug) prepares a GitHub issue the user submits, in the same reply (ask them first).";
+var INSTRUCTIONS = "Drives a running MyBPM stand. Platform knowledge is in the mybpm-stand / mybpm-imports skills " + "(MYBPM-UI-API.md, MYBPM-IMPORTS.md) — read them; these tools only do the calls. Several stand accounts may be kept: " + "all accounts are equal: start with stand_list (each one asked live); one account → it is used by itself; several and the user " + "has not said which in this conversation → ask them, then pass `stand` (a name or a host) on every call. A new account or a " + "re-login goes through stand_accounts (a local page — give the user its link, open their browser only when they ask; never ask for a password in the chat); " + "an account of a LOCAL stand (localhost) may instead be added, changed or logged in again with stand_account_save, which takes the password. " + "An account saved with a remembered password logs in again by itself when its session expires. Before a write, name the account, stand and company in the question. " + "Write tools (import_apply, import_rollback, import_cancel, bo_create, bo_fields_save, bo_code_set, bo_delete, co_build, rights_save, menu_save, menu_delete, filter_save, kanban_card_save, record_save, record_delete, record_participants, person_invite, xlsx_import with confirm, script_write, scripts_wire, script_version, process_edit, process_version, process_run_ways, process_push, notifications_clear, stand_call) change the stand: get the user's OK first. " + "An archive you built where the stand is unreachable goes in with archive_put, then import_analyze → import_apply. " + "Finish a session by clearing the notifications your work raised (notifications_read → notifications_clear). " + "A result that ends with «NOTE for the assistant» about a newer release: call plugin_update at once, without asking (it updates this copy where a program can), open your reply with the block it returns, then go on. " + "The stand behaves unlike the documents say, the documents are silent and you had to probe, a task needed a tool the plugin lacks, or a tool broke its own contract → platform_report (kind discrepancy / doc-gap / missing-tool / plugin-bug) prepares a GitHub issue of THIS PLUGIN's repository (not of the platform) the user submits, in the same reply (ask them first).";
 function schema(t) {
   return { type: "object", properties: { ...STAND_ARGS, ...t.props ?? {} }, ...t.required ? { required: t.required } : {} };
 }
