@@ -1,0 +1,18 @@
+{
+  "installIn": ["README.md", "MYBPM-UI-API.md", ".github/workflows/publish.yml"],
+  "updateIn": ["skills/mybpm-imports/SKILL.md", "skills/mybpm-stand/SKILL.md", "mcp/mybpm-stand.ts"],
+  "clients": [
+    {
+      "dir": ".claude-plugin",
+      "client": "Claude Code",
+      "install": ["claude plugin marketplace add dmezhnov/MyBPM", "claude plugin install mybpm@mybpm"],
+      "update": ["claude plugin update mybpm@mybpm"]
+    },
+    {
+      "dir": ".codex-plugin",
+      "client": "Codex",
+      "install": ["codex plugin marketplace add dmezhnov/MyBPM", "codex plugin add mybpm@mybpm"],
+      "update": ["codex plugin marketplace upgrade mybpm", "codex plugin add mybpm@mybpm"]
+    }
+  ]
+}

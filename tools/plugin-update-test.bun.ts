@@ -1,6 +1,7 @@
 // The plugin_update tool of the mybpm-stand MCP server on each way a copy is installed, against a local
 // "latest release" (version 99.0.0 and dist/mcp/mybpm-stand.mcpb): a Claude Code registry copy runs the two
-// `claude plugin` commands (a fake claude that logs its arguments), a checkout fast-forwards, an unzipped .mcpb is
+// `claude plugin` commands (a fake claude that logs its arguments), a Codex copy the two `codex plugin`
+// commands, a checkout fast-forwards, an unzipped .mcpb is
 // written over, a Claude Desktop extension only gets the steps, and the latest copy changes nothing.
 // Run: bun tools/plugin-update-test.bun.ts   (needs mcp/mybpm-stand.cjs and dist/mcp/mybpm-stand.mcpb; exit 1 on a failure)
 
@@ -24,7 +25,7 @@ const release = Bun.serve({
 });
 const base = `http://127.0.0.1:${release.port}`;
 const env = { ...Bun.env, HOME: `${ROOT}/home`, MYBPM_LATEST_URL: `${base}/latest/plugin.json`, MYBPM_RELEASE_URL: `${base}/release`,
-    MYBPM_CLAUDE_BIN: `${ROOT}/fake-claude`, CLAUDE_CODE_ENTRYPOINT: "cli" };
+    MYBPM_CLAUDE_BIN: `${ROOT}/fake-claude`, MYBPM_CODEX_BIN: `${ROOT}/fake-codex`, CLAUDE_CODE_ENTRYPOINT: "cli" };
 
 /** Call plugin_update on the server copy at `server`; the parsed result or the error text. */
 async function update(server: string, extra: Record<string, string> = {}): Promise<any> {
@@ -46,6 +47,8 @@ async function copyAt(dir: string, manifest: ".claude-plugin/plugin.json" | "man
 await $`rm -rf ${ROOT} && mkdir -p ${ROOT}/home`.quiet();
 await Bun.write(`${ROOT}/fake-claude`, `#!/bin/sh\necho "$@" >> ${ROOT}/claude.log\n`);
 await $`chmod +x ${ROOT}/fake-claude`.quiet();
+await Bun.write(`${ROOT}/fake-codex`, `#!/bin/sh\necho "$@" >> ${ROOT}/codex.log\n`);
+await $`chmod +x ${ROOT}/fake-codex`.quiet();
 
 // 1. Claude Code registry: both commands, in order; the block names the restart
 {
@@ -63,6 +66,19 @@ await $`chmod +x ${ROOT}/fake-claude`.quiet();
     await $`chmod +x ${ROOT}/failing-claude`.quiet();
     const f = await $`bun tools/mcp-client.bun.ts call plugin_update {} --server ${server} --json`.env({ ...env, MYBPM_CLAUDE_BIN: `${ROOT}/failing-claude` }).nothrow().quiet();
     check(/exit 3/.test(f.stdout.toString()) && /marketplace mybpm not found/.test(f.stdout.toString()), `registry, failing claude: ${f.stdout}`);
+}
+
+// 1b. Codex plugin cache: both codex commands, in order; the copy holds a .git (Codex clones the marketplace),
+// which must not be taken for a checkout
+{
+    const dir = `${ROOT}/home/.codex/plugins/cache/mybpm/mybpm/1.0.0`;
+    const server = await copyAt(dir, ".claude-plugin/plugin.json");
+    await $`git init -q ${dir}`.quiet();
+    const r = await update(server);
+    const log = (await Bun.file(`${ROOT}/codex.log`).exists()) ? await Bun.file(`${ROOT}/codex.log`).text() : "";
+    check(r.updated === true && r.to === "99.0.0", `codex: updated ${JSON.stringify(r)}`);
+    check(log === "plugin marketplace upgrade mybpm\nplugin add mybpm@mybpm\n", `codex: codex was called with ${JSON.stringify(log)}`);
+    check(/restart Codex/.test(r.block ?? ""), `codex: block ${JSON.stringify(r.block)}`);
 }
 
 // 2. a checkout: git pull --ff-only takes the new commit
@@ -109,4 +125,4 @@ if (failures.length) {
     console.error(`plugin_update: ${failures.length} failure(s)\n- ${failures.join("\n- ")}`);
     process.exit(1);
 }
-console.log("plugin_update: registry (CLI, Desktop Code mode, a failing claude), checkout, unzipped .mcpb, Desktop extension, latest — OK");
+console.log("plugin_update: registry (CLI, Desktop Code mode, a failing claude), Codex, checkout, unzipped .mcpb, Desktop extension, latest — OK");

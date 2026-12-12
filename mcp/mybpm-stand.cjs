@@ -4773,7 +4773,7 @@ var tools = [
   },
   {
     name: "plugin_update",
-    description: "Update this copy of the mybpm plugin to the latest release, where a program can: Claude Code (also the Code mode of Claude Desktop) runs `claude plugin marketplace update` + `claude plugin update`, a checkout of the repository `git pull --ff-only`, a server unzipped from mybpm-stand.mcpb gets the new .mcpb unzipped over it. A Claude Desktop account plugin or extension only its own window updates: the answer gives the user the steps. Call it, without asking, as soon as a «NOTE for the assistant» says a newer release is out; it changes only the plugin's own files. Open your reply with the `block` it returns (in the user's language): the new version runs after the restart it names.",
+    description: "Update this copy of the mybpm plugin to the latest release, where a program can: Claude Code (also the Code mode of Claude Desktop) runs `claude plugin marketplace update` + `claude plugin update`, Codex `codex plugin marketplace upgrade mybpm` + `codex plugin add mybpm@mybpm`, a checkout of the repository `git pull --ff-only`, a server unzipped from mybpm-stand.mcpb gets the new .mcpb unzipped over it. A Claude Desktop account plugin or extension only its own window updates: the answer gives the user the steps. Call it, without asking, as soon as a «NOTE for the assistant» says a newer release is out; it changes only the plugin's own files. Open your reply with the `block` it returns (in the user's language): the new version runs after the restart it names.",
     run: async () => updatePlugin()
   },
   {
@@ -5411,11 +5411,13 @@ function install() {
     return p.includes("/Claude Extensions/") ? "extension" : "unzipped";
   if (p.includes("/local-agent-mode-sessions/") || process.env.CLAUDE_CODE_ENTRYPOINT === "local-agent")
     return "account";
+  if (p.includes("/.codex/plugins/"))
+    return "codex";
   if (p.includes("/.claude/plugins/"))
     return /^claude-desktop/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "") ? "registry-desktop" : "registry";
   return "checkout";
 }
-var restartOf = (i) => i === "registry-desktop" || i === "extension" || i === "account" ? "quit Claude Desktop fully and start it again" : i === "registry" ? "restart Claude Code" : "restart the client that runs the server";
+var restartOf = (i) => i === "registry-desktop" || i === "extension" || i === "account" ? "quit Claude Desktop fully and start it again" : i === "registry" ? "restart Claude Code" : i === "codex" ? "restart Codex (a new session)" : "restart the client that runs the server";
 function updateHow() {
   const i = install(), restart = restartOf(i);
   const cmds = "`claude plugin marketplace update mybpm`, then `claude plugin update mybpm@mybpm`";
@@ -5431,6 +5433,10 @@ function updateHow() {
       if (latest && import_node_fs.existsSync(import_node_path.join(HERE, "..", "..", latest)))
         return `${latest} is already installed on this computer — only ${restart}`;
       return i === "registry-desktop" ? `Claude Desktop, Code mode: in any terminal on this computer run ${cmds}, then ${restart}` : `Claude Code: ${cmds}, then ${restart}`;
+    case "codex":
+      if (latest && import_node_fs.existsSync(import_node_path.join(HERE, "..", "..", latest)))
+        return `${latest} is already installed on this computer — only ${restart}`;
+      return `Codex: \`codex plugin marketplace upgrade mybpm\`, then \`codex plugin add mybpm@mybpm\`, then ${restart}`;
     case "checkout":
       return `a checkout of the MyBPM repository (${import_node_path.dirname(HERE)}): \`git pull\` in it, then ${restart}`;
     default:
@@ -5480,6 +5486,12 @@ async function updatePlugin() {
         return done([`${latest} was already installed on this computer`]);
       const claude = process.env.MYBPM_CLAUDE_BIN ?? "claude";
       return done([runChecked(claude, ["plugin", "marketplace", "update", "mybpm"]), runChecked(claude, ["plugin", "update", "mybpm@mybpm"])].filter(Boolean));
+    }
+    case "codex": {
+      if (import_node_fs.existsSync(import_node_path.join(HERE, "..", "..", latest)))
+        return done([`${latest} was already installed on this computer`]);
+      const codex = process.env.MYBPM_CODEX_BIN ?? "codex";
+      return done([runChecked(codex, ["plugin", "marketplace", "upgrade", "mybpm"]), runChecked(codex, ["plugin", "add", "mybpm@mybpm"])].filter(Boolean));
     }
     case "checkout": {
       const root = import_node_path.dirname(HERE);

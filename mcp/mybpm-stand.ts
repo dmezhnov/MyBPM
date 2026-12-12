@@ -3515,7 +3515,7 @@ const tools: Tool[] = [
     } },
 
   // the documents are wrong or silent, a tool is missing or broken → a GitHub issue the user submits
-  { name: "plugin_update", description: "Update this copy of the mybpm plugin to the latest release, where a program can: Claude Code (also the Code mode of Claude Desktop) runs `claude plugin marketplace update` + `claude plugin update`, a checkout of the repository `git pull --ff-only`, a server unzipped from mybpm-stand.mcpb gets the new .mcpb unzipped over it. A Claude Desktop account plugin or extension only its own window updates: the answer gives the user the steps. Call it, without asking, as soon as a «NOTE for the assistant» says a newer release is out; it changes only the plugin's own files. Open your reply with the `block` it returns (in the user's language): the new version runs after the restart it names.",
+  { name: "plugin_update", description: "Update this copy of the mybpm plugin to the latest release, where a program can: Claude Code (also the Code mode of Claude Desktop) runs `claude plugin marketplace update` + `claude plugin update`, Codex `codex plugin marketplace upgrade mybpm` + `codex plugin add mybpm@mybpm`, a checkout of the repository `git pull --ff-only`, a server unzipped from mybpm-stand.mcpb gets the new .mcpb unzipped over it. A Claude Desktop account plugin or extension only its own window updates: the answer gives the user the steps. Call it, without asking, as soon as a «NOTE for the assistant» says a newer release is out; it changes only the plugin's own files. Open your reply with the `block` it returns (in the user's language): the new version runs after the restart it names.",
     run: async () => updatePlugin() },
   { name: "platform_report", description: `A prefilled GitHub issue of THIS PLUGIN's repository dmezhnov/MyBPM (its documents, skills, lint and tools) for the user to submit under their own account (nothing is sent by this tool) — never a report to the MyBPM platform or its vendor: a platform defect goes in only as what the plugin must document or work around. File one, in the same reply, whenever: ${Object.entries(REPORT_KINDS).map(([k, v]) => `${k} — ${v.when}`).join("; ")}. First check the CURRENT documents and tool list: a fact or tool that is there is your miss, not a report. Refuses on an outdated copy (update first — it may be fixed) and when the text names the user's stands, logins, people or companies: de-identify to placeholders (\`<stand>\`, \`<company-a>\`, …) and keep record data out. Search existing issues first (\`search\` url; a known one gets a comment). One fact / one tool per issue. Show the user the text and give them the url; open:true only when they ask.`,
     props: { kind: { type: "string", enum: Object.keys(REPORT_KINDS), description: "What is reported (default discrepancy); each kind takes its own fields below" },
@@ -3923,18 +3923,20 @@ const latestCheck: Promise<void> = version === "dev" || !LATEST_URL ? Promise.re
   }).catch(() => {});
 
 // how this copy was installed, by where the server file sits
-type Install = "extension" | "unzipped" | "account" | "registry" | "registry-desktop" | "checkout";
+type Install = "extension" | "unzipped" | "account" | "registry" | "registry-desktop" | "codex" | "checkout";
 function install(): Install {
   const p = HERE.replace(/\\/g, "/");
   if (existsSync(join(HERE, "..", "manifest.json"))) return p.includes("/Claude Extensions/") ? "extension" : "unzipped";
   if (p.includes("/local-agent-mode-sessions/") || process.env.CLAUDE_CODE_ENTRYPOINT === "local-agent") return "account";
   // the machine registry of Claude Code, shared by the terminal, IDEs and the Code tab of Claude Desktop; Desktop starts
   // its sessions with CLAUDE_CODE_ENTRYPOINT=claude-desktop (claude-desktop-3p), the terminal with cli
+  // the plugin cache of Codex (CLI, IDE extension and app share it); the copy holds a .git, so this goes before "checkout"
+  if (p.includes("/.codex/plugins/")) return "codex";
   if (p.includes("/.claude/plugins/")) return /^claude-desktop/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "") ? "registry-desktop" : "registry";
   return "checkout";
 }
 const restartOf = (i: Install) =>
-  i === "registry-desktop" || i === "extension" || i === "account" ? "quit Claude Desktop fully and start it again" : i === "registry" ? "restart Claude Code" : "restart the client that runs the server";
+  i === "registry-desktop" || i === "extension" || i === "account" ? "quit Claude Desktop fully and start it again" : i === "registry" ? "restart Claude Code" : i === "codex" ? "restart Codex (a new session)" : "restart the client that runs the server";
 
 function updateHow(): string {
   const i = install(), restart = restartOf(i);
@@ -3949,6 +3951,9 @@ function updateHow(): string {
     case "registry-desktop":
       if (latest && existsSync(join(HERE, "..", "..", latest))) return `${latest} is already installed on this computer — only ${restart}`;
       return i === "registry-desktop" ? `Claude Desktop, Code mode: in any terminal on this computer run ${cmds}, then ${restart}` : `Claude Code: ${cmds}, then ${restart}`;
+    case "codex":
+      if (latest && existsSync(join(HERE, "..", "..", latest))) return `${latest} is already installed on this computer — only ${restart}`;
+      return `Codex: \`codex plugin marketplace upgrade mybpm\`, then \`codex plugin add mybpm@mybpm\`, then ${restart}`;
     case "checkout": return `a checkout of the MyBPM repository (${dirname(HERE)}): \`git pull\` in it, then ${restart}`;
     default: return `download ${RELEASE}/mybpm-plugin.zip and install it the way this copy was installed`;
   }
@@ -3991,6 +3996,11 @@ async function updatePlugin() {
       if (existsSync(join(HERE, "..", "..", latest))) return done([`${latest} was already installed on this computer`]);
       const claude = process.env.MYBPM_CLAUDE_BIN ?? "claude";
       return done([runChecked(claude, ["plugin", "marketplace", "update", "mybpm"]), runChecked(claude, ["plugin", "update", "mybpm@mybpm"])].filter(Boolean));
+    }
+    case "codex": {
+      if (existsSync(join(HERE, "..", "..", latest))) return done([`${latest} was already installed on this computer`]);
+      const codex = process.env.MYBPM_CODEX_BIN ?? "codex";
+      return done([runChecked(codex, ["plugin", "marketplace", "upgrade", "mybpm"]), runChecked(codex, ["plugin", "add", "mybpm@mybpm"])].filter(Boolean));
     }
     case "checkout": {
       const root = dirname(HERE);

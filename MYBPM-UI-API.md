@@ -1234,7 +1234,10 @@ do is plain HTTP by §0U.4.
     then restart Claude Code — tools appear only in a session started after the install [C].
   - **claude.ai in a browser or the mobile app:** a local server cannot run there [I] — the Desktop app or
     Claude Code is the way to the tools.
-  - **Codex** (the CLI, the IDE extension and the Codex app share one config) [I]:
+  - **Codex** (the CLI, the IDE extension and the Codex app share one config): the whole plugin - both skills and
+    the server - from the marketplace: `codex plugin marketplace add dmezhnov/MyBPM`, `codex plugin add mybpm@mybpm`,
+    then a new session [C]; to a newer release: `codex plugin marketplace upgrade mybpm`, `codex plugin add
+    mybpm@mybpm` [C]. The tools alone, without the plugin [I]:
     `codex mcp add mybpm-stand -- node <absolute path>/mybpm-stand.cjs`, or by hand in `~/.codex/config.toml`:
     `[mcp_servers.mybpm-stand]` with `command = "node"`, `args = ["<absolute path>/mybpm-stand.cjs"]` and
     `tool_timeout_sec = 300` (an import waits for the stand longer than the default 60 s); in the app or the

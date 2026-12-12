@@ -20,7 +20,9 @@ each with its document) and `mybpm-stand.mcpb` (the server alone).
   Mybpm; or Upload plugin with `mybpm-plugin.zip`.
 - **ChatGPT:** on the web, Plugins → Skills → upload the two skill zips; the desktop app, Plugins → Add → Upload
   plugin archive → `mybpm-plugin.zip`.
-- **Codex, Cursor, VS Code and other MCP clients:** register `node <path>/mybpm-stand.cjs` as a stdio server.
+- **Codex:** `codex plugin marketplace add dmezhnov/MyBPM`, `codex plugin add mybpm@mybpm`, start a new session.
+- **Cursor, VS Code and other MCP clients:** register `node <path>/mybpm-stand.cjs` as a stdio server (the tools
+  only, no skills).
 
 Details per client: `MYBPM-UI-API.md` §0U.8. A newer release is noticed by the server, and the assistant updates
 the plugin itself where a program can (tool `plugin_update`).

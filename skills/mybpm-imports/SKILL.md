@@ -19,7 +19,7 @@ hand the file over. Never answer with a description to rebuild by hand in the co
 
 ## Is this copy the latest? — once per conversation, first
 
-This copy of the skill is version **1.5.84**. Before the first answer of a conversation:
+This copy of the skill is version **1.5.85**. Before the first answer of a conversation:
 
 - the `mybpm-stand` MCP tools connected → nothing to fetch: the server compares itself with the latest
   release, and its first answer (and every `stand_list`) carries a «NOTE for the assistant» when a newer one is
@@ -45,7 +45,8 @@ need the user's hands:
 - Claude Desktop in Code mode (it uses the same plugins of the computer): run those two commands in any terminal, then quit Desktop fully and start it again — word the steps for Desktop, not for Claude Code.
 - installed with Upload plugin: upload `https://github.com/dmezhnov/MyBPM/releases/latest/download/mybpm-plugin.zip` again.
 - this skill uploaded alone: upload `https://github.com/dmezhnov/MyBPM/releases/latest/download/mybpm-imports.zip` again.
-- the server in another MCP client (Codex, ChatGPT through a tunnel, Cursor, VS Code …): a checkout → `git pull`; unzipped from `mybpm-stand.mcpb` → download it again and unzip over the same folder; then restart that client.
+- Codex: `codex plugin marketplace upgrade mybpm`, `codex plugin add mybpm@mybpm`, then a new Codex session.
+- the server in another MCP client (ChatGPT through a tunnel, Cursor, VS Code …): a checkout → `git pull`; unzipped from `mybpm-stand.mcpb` → download it again and unzip over the same folder; then restart that client.
 
 ## Pick the cookbook for the job
 

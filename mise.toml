@@ -846,6 +846,8 @@ for (const [name, t] of Object.entries<any>(Bun.TOML.parse(await Bun.file("mise.
 await $`mise run skills-check`;
 // the Codex manifest is derived from the Claude one and committed (mise publish regenerates it)
 await $`bun tools/codex-manifest.bun.ts --check`;
+// every plugin manifest folder has its install and update commands in every text that tells users (tools/plugin-clients.json)
+await $`bun tools/plugin-clients-check.bun.ts`;
 // each SKILL.md names the plugin version it ships with (mise publish writes both) — its own release check compares that
 const pluginVersion = (await Bun.file(".claude-plugin/plugin.json").json()).version;
 for (const skill of ["skills/mybpm-imports/SKILL.md", "skills/mybpm-stand/SKILL.md"]) {
