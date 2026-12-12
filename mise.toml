@@ -96,7 +96,7 @@ console.log("dist/mcp/mybpm-stand.mcpb");
 '''
 
 [tasks.plugin-zip]
-description = "Pack the whole plugin for Upload plugin (claude.ai, Claude Desktop; ChatGPT Plugins → Add → Upload plugin archive) into dist/plugin/mybpm-plugin.zip: one top folder mybpm/ with .claude-plugin/plugin.json (mcpServers as the path ./.mcp.json, which ChatGPT requires; an interface block with the name and icon for ChatGPT), .mcp.json, the icon assets/icon.png, both skills (each with its document beside SKILL.md, the lint script) and mcp/mybpm-stand.cjs"
+description = "Pack the whole plugin for Upload plugin (claude.ai, Claude Desktop; ChatGPT Plugins → Add → Upload plugin archive) into dist/plugin/mybpm-plugin.zip: one top folder mybpm/ with .claude-plugin/plugin.json (mcpServers as the path ./.mcp.json, which ChatGPT requires; an interface block with the name and icon for ChatGPT), .mcp.json, the icon assets/icon.png, README.md, LICENSE, both skills (each with its document beside SKILL.md, the lint script) and mcp/mybpm-stand.cjs"
 shell = "bun -e"
 run = '''
 import { $ } from "bun";
@@ -114,7 +114,7 @@ manifest.mcpServers = "./.mcp.json";
 // ChatGPT draws the plugin's name and icon from OpenAI's interface block, not from Claude's icon; Claude Code only
 // warns about the unknown key, so it goes into the zip and not into the repository manifest
 manifest.interface = { displayName: "MyBPM", logo: manifest.icon, composerIcon: manifest.icon };
-const files = [["mcp/mybpm-stand.cjs", "mcp/mybpm-stand.cjs"], [manifest.icon.replace(/^\.\//, ""), manifest.icon]];
+const files = [["mcp/mybpm-stand.cjs", "mcp/mybpm-stand.cjs"], [manifest.icon.replace(/^\.\//, ""), manifest.icon], ["README.md", "README.md"], ["LICENSE", "LICENSE"]];
 for (const [name, doc] of [["mybpm-imports", "MYBPM-IMPORTS.md"], ["mybpm-stand", "MYBPM-UI-API.md"]]) {
   for (const p of [...new Bun.Glob("**/*").scanSync(`skills/${name}`)].sort()) files.push([`skills/${name}/${p}`, `skills/${name}/${p}`]);
   files.push([`skills/${name}/${doc}`, doc]);
@@ -795,7 +795,7 @@ if (!lintRow?.result?.lint || !String(lintRow.result.lint).trim().split("\n").ev
 // the uploadable plugin zip: one top folder, a valid manifest, each skill with its document, and its server finds the lint
 await $`mise run plugin-zip`.quiet();
 await $`rm -rf dist/mcp-test/plugin && mkdir -p dist/mcp-test/plugin && unzip -q dist/plugin/mybpm-plugin.zip -d dist/mcp-test/plugin`.quiet();
-for (const want of ["mybpm/.claude-plugin/plugin.json", "mybpm/mcp/mybpm-stand.cjs", "mybpm/skills/mybpm-imports/SKILL.md", "mybpm/skills/mybpm-imports/MYBPM-IMPORTS.md",
+for (const want of ["mybpm/.claude-plugin/plugin.json", "mybpm/mcp/mybpm-stand.cjs", "mybpm/README.md", "mybpm/LICENSE", "mybpm/skills/mybpm-imports/SKILL.md", "mybpm/skills/mybpm-imports/MYBPM-IMPORTS.md",
   "mybpm/skills/mybpm-imports/scripts/lint-archive.js", "mybpm/skills/mybpm-stand/SKILL.md", "mybpm/skills/mybpm-stand/MYBPM-UI-API.md"]) {
   if (!(await Bun.file(`dist/mcp-test/plugin/${want}`).exists())) { console.error(`dist/plugin/mybpm-plugin.zip: no ${want}`); process.exit(1); }
 }
