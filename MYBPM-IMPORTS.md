@@ -642,7 +642,7 @@ ReportGroupStructDto (top): @class groupKey isGeneral name nameEng nameKaz nameQ
 ScriptDefStructDto (top): @class blocks compositeId expressions
 ScriptDefStructDto args.*: exprId name order
 ScriptDefStructDto blocks.*: @class bodyBlockId branches downBlockId elementVarName exitType ifExprId leftExprId methodName params returnExprId returnType rightExprId srcExprId targetArrowId thenBlockId valueExprId varName x y
-ScriptDefStructDto branches.*: blockId hasExpr order
+ScriptDefStructDto branches.*: blockId exprId hasExpr order
 ScriptDefStructDto expressions.*: @class actId argExprIds args boCode canWriteValue constType enumBaseType enumValue exprValueType fieldCode funcName isTextMultiline latitude leftExprId longitude methodArgs more objectDescriptor opType optionCode optionInstanceId optionSource rightExprId useArgNames value valueTypeStruct varBlockId
 ScriptDefStructDto more.*: exprId opType order
 ScriptDefStructDto params.*: name order type

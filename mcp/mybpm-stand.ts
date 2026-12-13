@@ -104,20 +104,34 @@ function pickStand(stand?: string, login?: string): Cred {
     if (all.length === 1) return all[0];
     throw new Error(`several accounts — ask the user which one to work with (unless they said it in this conversation) and pass \`stand\` on every call: ${listed(all)}`);
   }
+  const hits = matchAccounts(all, stand, login);
+  if (hits.length === 1) return hits[0];
+  throw new Error(`several accounts match — pass \`login\`: ${listed(hits)}`);
+}
+
+/** The accounts a `stand` (an account name, else a host) and a `login` name; none matching is an error naming the known ones. */
+function matchAccounts(all: Cred[], stand?: string, login?: string): Cred[] {
   const want = stand?.trim().toLowerCase();
   let hits = !want ? all : all.filter((c) => c.name?.trim().toLowerCase() === want);
   if (want && !hits.length) hits = all.filter((c) => hostKey(c.origin).toLowerCase() === hostKey(want));
   if (login) hits = hits.filter((c) => c.login.toLowerCase() === login.trim().toLowerCase());
-  if (hits.length === 1) return hits[0];
-  if (hits.length > 1) throw new Error(`several accounts match — pass \`login\`: ${listed(hits)}`);
-  throw new Error(`no account ${[stand, login].filter(Boolean).join(" / ")} — known: ${listed(all)}. ` +
+  if (!hits.length) throw new Error(`no account ${[stand, login].filter(Boolean).join(" / ")} — known: ${listed(all)}. ` +
     "A new one is added with stand_accounts (the user logs in on a local page).");
+  return hits;
 }
 
 const tokenOf = (c: Cred) => (c.token ?? readFileSync(c.file!, "utf8")).trim().replace(/^"|"$/g, "");
 
+/** Stand exceptions with a known cause: the error carries what to do instead. A new one is a row here. */
+const STAND_ERROR_HINTS: [RegExp, string][] = [
+  [/there is no boi table for BO with type: BO_PANEL/, "a panel (BO_PANEL) has no registry: its record is per user and its id IS the user's personId (stand_list) — read it with record_read { code, id: personId }"],
+];
+
 class StandError extends Error {
-  constructor(public errorType: string, message: string) { super(`${errorType}: ${message}`); }
+  constructor(public errorType: string, message: string) {
+    const hint = STAND_ERROR_HINTS.find(([re]) => re.test(message))?.[1];
+    super(`${errorType}: ${message}${hint ? ` — ${hint}` : ""}`);
+  }
 }
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
@@ -381,6 +395,18 @@ const STRUCTURE_WRITE = /^v2\/(?!business-object-instance\/|id-loader\/)[^/]+\/(
 const settle = async (origin: string) => { const ms = (settleUntil.get(origin) ?? 0) - Date.now(); if (ms > 0) await sleep(ms); };
 const settleAll = () => Promise.all([...settleUntil.keys()].map(settle));
 
+/** At most MYBPM_PARALLEL (default 6, as a browser per host) requests in flight per stand: a tool that fans out over a
+ *  list (versions, fields, records) queues here instead of bursting the stand's proxy into 502 / 504. */
+const PARALLEL = Math.max(1, Number(process.env.MYBPM_PARALLEL ?? 6));
+const inFlight = new Map<string, { n: number; queue: (() => void)[] }>();
+async function limited<T>(origin: string, job: () => Promise<T>): Promise<T> {
+  const slot = inFlight.get(origin) ?? inFlight.set(origin, { n: 0, queue: [] }).get(origin)!;
+  if (slot.n >= PARALLEL) await new Promise<void>((go) => slot.queue.push(go));
+  else slot.n++;
+  try { return await job(); }
+  finally { const next = slot.queue.shift(); if (next) next(); else slot.n--; }
+}
+
 function standOf(c: Cred): Stand {
   const url = (p: string) => `${c.origin}/web/${p.replace(/^\/?(web\/)?/, "")}`;
   const envelope = (params: unknown, body: unknown) =>
@@ -388,8 +414,9 @@ function standOf(c: Cred): Stand {
   // a SecurityError is either a missing right or a dead session: the session is asked to tell them apart
   // a dead session of a remembered account logs in again inside checkAccount, and the call is repeated once
   async function send(make: (token: string) => Promise<Response>): Promise<Response> {
-    const r = await make(tokenOf(c));
-    if (!/"errorType"\s*:\s*"SecurityError"/.test(await r.clone().text())) return r;
+    // the slot is held until the answer is read: the stand is busy with a request until then
+    const [r, body] = await limited(c.origin, async () => { const r = await make(tokenOf(c)); return [r, await r.clone().text()] as const; });
+    if (!/"errorType"\s*:\s*"SecurityError"/.test(body)) return r;
     const chk = await checkAccount(c);
     if (!chk.alive) throw new Error(`the session of ${label(c)} has expired${chk.error ? ` (${chk.error})` : ""} — ` + reloginHow(c));
     return chk.relogged ? make(tokenOf(c)) : r;
@@ -466,10 +493,12 @@ function unzip(b: Buffer): { name: string; data: Buffer }[] {
 }
 
 /** The DTO lines of an archive (.mybpm.zip or its 0000001.mybpm). */
+// Every line of an archive: a stand export splits a large one into data-*/0000001.mybpm, 0000002.mybpm … — all are read, in order.
 function archiveLines(file: string): any[] {
   const b = readFileSync(file);
   const text = b.readUInt32LE(0) === 0x04034b50
-    ? unzip(b).find((e) => /(^|\/)data-[^/]*\/0000001\.mybpm$/.test(e.name))?.data.toString("utf8") ?? ""
+    ? unzip(b).filter((e) => /(^|\/)data-[^/]*\/\d{7}\.mybpm$/.test(e.name)).sort((x, y) => x.name.localeCompare(y.name))
+      .map((e) => e.data.toString("utf8").replace(/\n*$/, "\n")).join("")
     : b.toString("utf8");
   return text.split("\n").filter(Boolean).map((l) => JSON.parse(l));
 }
@@ -716,11 +745,10 @@ async function exportBos(s: Stand, ids: string[], o: { rights?: boolean; scripts
 // ── notifications ────────────────────────────────────────────────────────────────────────────────────────
 
 const seenAtStart = new Map<string, Set<string>>(); // account key → notification ids present before this session's first stand call
-const OFFLINE = new Set(["plugin_update", "stand_list", "stand_accounts", "stand_remove", "archive_put", "archive_lint", "platform_report"]);
 
 /** Before the first stand call of a session, note which notifications already exist — what appears later is ours. */
 async function baseline(t: Tool, args: any) {
-  if (OFFLINE.has(t.name)) return;
+  if (t.offline) return;
   try { const s = stand(args); if (!seenAtStart.has(s.c.key)) await notifications(s, 100); } catch {}
 }
 
@@ -2074,8 +2102,10 @@ function leaks(text: string): string[] {
 
 // ── tools ────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** offline: the tool works without a stand session — no `stand`/`login` in its schema unless it declares its own, no
+ *  notification baseline before it. */
 type Tool ={ name: string; description: string; props?: Record<string, any>; required?: string[];
-  write?: boolean; run: (a: any) => Promise<unknown> };
+  write?: boolean; offline?: boolean; run: (a: any) => Promise<unknown> };
 
 const STAND_ARGS = {
   stand: { type: "string", description: "The account: its name or the stand host (stand_list). Required when several accounts are kept — ask the user which one; may be omitted only when there is one account." },
@@ -2515,10 +2545,13 @@ async function bracketTable(s: Stand, boId: string, brackets: any[], limit = 5) 
 
 const tools: Tool[] = [
   // 1. connection
-  { name: "stand_list", description: "Every stand account this server keeps — all equal, none is the default — each asked live: name, stand host, login, alive (the session works) or the error, who it logs in as (fio, email) and which company (tenant) it selects (companyCode, companyId, personId, the company's Person BO id personBoId). Start here; several accounts and the user has not said which → ask them, then pass `stand` on every call. Never shows a token.",
-    props: { functions: { type: "boolean", description: "Also list each user's functionCodes (long)." } },
+  { name: "stand_list", offline: true, description: "Every stand account this server keeps — all equal, none is the default — each asked live: name, stand host, login, alive (the session works) or the error, who it logs in as (fio, email) and which company (tenant) it selects (companyCode, companyId, personId, the company's Person BO id personBoId). Start here; several accounts and the user has not said which → ask them, then pass `stand` on every call. Never shows a token.",
+    props: { stand: { type: "string", description: "Only the accounts of this name or stand host." },
+      login: { type: "string", description: "Only the accounts with this login." },
+      functions: { type: "boolean", description: "Also list each user's functionCodes (long)." } },
     run: async (a) => {
-      const rows = await Promise.all(accounts().map(async (c) => {
+      const all = accounts(), listedOnes = a.stand || a.login ? matchAccounts(all, a.stand, a.login) : all;
+      const rows = await Promise.all(listedOnes.map(async (c) => {
         const base = { name: c.name ?? null, stand: hostKey(c.origin), login: c.login, via: c.file ? "token file" : "MYBPM_TOKEN",
           passwordRemembered: !!c.meta.remember };
         const r = await checkAccount(c, true);
@@ -2534,8 +2567,9 @@ const tools: Tool[] = [
           "stand — also stand_account_save); stand_remove removes one. A remembered password (passwordRemembered) renews an expired session by itself"
           : NO_ACCOUNTS };
     } },
-  { name: "stand_accounts", description: "The accounts page — a local page of this server where the user adds a stand account (stand host, login, password, an optional name, «Запомнить пароль» — on by default: kept in the OS secret store, an expired session then logs in again by itself), edits one (rename, another login, log in again when the session expired), or removes one. The password goes from that page straight to the stand: never ask for it in the chat (a local stand — localhost — may also go through stand_account_save). Returns the page URL: give it to the user as a link and wait for them. It opens their browser only with open:true — pass it only when the user asked you to open the page or to add / re-log an account, never just because a question found no account, and stand_list shows the result. `stand` / `login` / `name` prefill the add form.",
-    props: { name: { type: "string", description: "A name to prefill, e.g. «Тестовый core2»." },
+  { name: "stand_accounts", offline: true, description: "The accounts page — a local page of this server where the user adds a stand account (stand host, login, password, an optional name, «Запомнить пароль» — on by default: kept in the OS secret store, an expired session then logs in again by itself), edits one (rename, another login, log in again when the session expired), or removes one. The password goes from that page straight to the stand: never ask for it in the chat (a local stand — localhost — may also go through stand_account_save). Returns the page URL: give it to the user as a link and wait for them. It opens their browser only with open:true — pass it only when the user asked you to open the page or to add / re-log an account, never just because a question found no account, and stand_list shows the result. `stand` / `login` / `name` prefill the add form.",
+    props: { stand: { type: "string", description: "A stand host to prefill." }, login: { type: "string", description: "A login to prefill." },
+      name: { type: "string", description: "A name to prefill, e.g. «Тестовый core2»." },
       open: { type: "boolean", description: "true = also open the page in the user's browser; only when the user asked for it. Default false: the URL only." } },
     run: async (a) => {
       const url = await accountsPage();
@@ -2544,10 +2578,12 @@ const tools: Tool[] = [
       return { url: link, opened: a.open === true ? openBrowser(link) : false,
         tell: "Give the user the url as a link (opened:true = it is already open in their browser). They log in there; the password never comes to the chat. When they say it is done, call stand_list." };
     } },
-  { name: "stand_remove", write: true, description: "Remove a stand account from this computer: ends its session on the stand (logout), deletes the saved token and the remembered password. Ask the user first.",
+  { name: "stand_remove", offline: true, write: true, description: "Remove a stand account from this computer: ends its session on the stand (logout), deletes the saved token and the remembered password. Ask the user first.",
+    props: { stand: { type: "string", description: "The account: its name or the stand host (stand_list)." },
+      login: { type: "string", description: "Login on that stand, when it has several accounts." } },
     required: ["stand"],
     run: async (a) => removeAccount(pickStand(a.stand, a.login)) },
-  { name: "stand_account_save", write: true, description: "Add, edit or log in again an account of a LOCAL stand (host localhost / 127.x / [::1]) without the accounts page — the password is an argument here, so any other host is refused: send the user to stand_accounts. A new account or a re-login needs `password`; a rename or `remember:false` alone does not. `was` = the account to change (its name or host, + `login` of it when the host has several — as `stand` elsewhere). `remember` (default true) keeps the password in the OS secret store, so an expired session logs in again by itself. Ask the user before adding, changing or removing an account unless they let you manage local accounts.",
+  { name: "stand_account_save", offline: true, write: true, description: "Add, edit or log in again an account of a LOCAL stand (host localhost / 127.x / [::1]) without the accounts page — the password is an argument here, so any other host is refused: send the user to stand_accounts. A new account or a re-login needs `password`; a rename or `remember:false` alone does not. `was` = the account to change (its name or host, + `login` of it when the host has several — as `stand` elsewhere). `remember` (default true) keeps the password in the OS secret store, so an expired session logs in again by itself. Ask the user before adding, changing or removing an account unless they let you manage local accounts.",
     props: { stand: { type: "string", description: "The local stand: localhost:8091, http://127.0.0.1:8080 … (a bare host means http:// here — write https:// for a local stand with TLS)." },
       login: { type: "string", description: "Login on that stand." },
       password: { type: "string", description: "The password: needed for a new account and to log in again." },
@@ -2615,7 +2651,7 @@ const tools: Tool[] = [
     } },
 
   // 3. the archive
-  { name: "archive_put", description: "Build a .mybpm.zip on THIS machine from the JSONL lines of 0000001.mybpm (MYBPM-IMPORTS.md 0.11) — the way to hand an archive over when your own code runs elsewhere (claude.ai / Claude Desktop chat) and cannot reach the stand. Send the lines in parts of up to ~100 KB: part 1 starts the archive, each next part appends, `last: true` checks every line is JSON, writes metadata.mybpm and zips. Then archive_lint / import_analyze with the same `name`.",
+  { name: "archive_put", offline: true, description: "Build a .mybpm.zip on THIS machine from the JSONL lines of 0000001.mybpm (MYBPM-IMPORTS.md 0.11) — the way to hand an archive over when your own code runs elsewhere (claude.ai / Claude Desktop chat) and cannot reach the stand. Send the lines in parts of up to ~100 KB: part 1 starts the archive, each next part appends, `last: true` checks every line is JSON, writes metadata.mybpm and zips. Then archive_lint / import_analyze with the same `name`.",
     props: { name: { type: "string", description: "Archive name, e.g. `crm` → crm.mybpm.zip" }, part: { type: "number", description: "1, 2, 3 …" },
       lines: { type: "string", description: "JSONL: one DTO per line, in archive order" }, last: { type: "boolean" } },
     required: ["name", "part", "lines"],
@@ -2632,7 +2668,7 @@ const tools: Tool[] = [
       const file = writeArchive(join(dir, `${name}.mybpm.zip`), objects);
       return { ...summarize(file), lint: lint(file).out };
     } },
-  { name: "archive_lint", description: "Run the form lint of MYBPM-IMPORTS.md 0.10 (the skill's lint-archive.js) on an archive and summarise what it holds. Every line other than `form lint: OK` and REMINDER is a defect to fix before importing.",
+  { name: "archive_lint", offline: true, description: "Run the form lint of MYBPM-IMPORTS.md 0.10 (the skill's lint-archive.js) on an archive and summarise what it holds. Every line other than `form lint: OK` and REMINDER is a defect to fix before importing.",
     props: { path: { type: "string" }, name: { type: "string" }, source: { type: "string", description: "On an amendment: path of the export this archive amends (0.7 case 1) — lines on what it carries unchanged become one REMINDER" } },
     run: async (a) => { const f = archivePath(a); const l = lint(f, a.source && archivePath({ path: a.source })); return { ...summarize(f), lintOk: l.ok, lint: l.out }; } },
   { name: "import_analyze", description: "Upload an archive and run the stand's analysis (R3 steps 1-4) — the dry run: NOTHING is written, the import stays ANALYZED. Lints first and stops on a defect unless `skipLint`. Returns importId, status, analysis errors, conflicts, one row per BO, the archive's record lines (Person / PersonGroup / dictionary rows) with their apply mode — «Только создание» CREATE_ONLY leaves an existing or conflict-mapped record as it is, «Обновить поля» UPSERT overwrites it (R3 step 4) — and notes: an UPSERT line, a unit the rights name that the apply will drop («XXX» in the diff). Next: import_apply (writes) or import_cancel. Several analysed imports may wait side by side; each one applies on its own.",
@@ -2957,7 +2993,7 @@ const tools: Tool[] = [
     } },
 
   // 6. records (§6a, §6b)
-  { name: "records_find", description: "Records of a BO from its registry (load-bo-instance-bracket-table, explicit CREATED_AT DESC ordering, §7): id, state and the REGISTRY COLUMNS only (trap 47 — record_read gives every field). `search` = the registry's full-text box; `where` = {field code / label: value} matched exactly (value or shown text, case-insensitive) over up to 2000 records — the way to find a record by its code. A registry with no columns answers AccessDenied (trap 48).",
+  { name: "records_find", description: "Records of a BO from its registry (load-bo-instance-bracket-table, explicit CREATED_AT DESC ordering, §7): id, state and the REGISTRY COLUMNS only (trap 47 — record_read gives every field). `search` = the registry's full-text box; `where` = {field code / label: value} matched exactly (value or shown text, case-insensitive) over up to 2000 records — the way to find a record by its code. A registry with no columns answers AccessDenied (trap 48). A panel (BO_PANEL) has no registry: record_read with id = the user's personId (stand_list).",
     props: { boId: { type: "string" }, code: { type: "string", description: "The BO code instead of boId" }, search: { type: "string" },
       where: { type: "object", description: "{fieldCodeOrLabel: value}, all must match; the fields must be registry columns" },
       state: { type: "string", enum: ["ALL", "ARCHIVED", "REMOVED", "DEV"], description: "Default ALL (the working records)" },
@@ -2992,7 +3028,7 @@ const tools: Tool[] = [
       }
       return { columns, total, scanned, records: hits.slice(0, limit) };
     } },
-  { name: "record_read", description: "One record, every field: values keyed by field code (label when it has none) — the raw stored value, or {value, display} when the shown text differs (a dropdown's option code / label, a reference's id / name). Reads each tab of the form too. BO / CO fields, on a tab too, come from a bare draft (§6a, no hook runs) dropped right after: their stored id arrays.",
+  { name: "record_read", description: "One record, every field: values keyed by field code (label when it has none) — the raw stored value, or {value, display} when the shown text differs (a dropdown's option code / label, a reference's id / name). Reads each tab of the form too. A panel's (BO_PANEL) record is per user: its id is the user's personId (stand_list). BO / CO fields, on a tab too, come from a bare draft (§6a, no hook runs) dropped right after: their stored id arrays.",
     props: { boId: { type: "string" }, code: { type: "string", description: "The BO code instead of boId" }, id: { type: "string", description: "The record id (records_find)" } },
     required: ["id"],
     run: async (a) => {
@@ -3515,9 +3551,9 @@ const tools: Tool[] = [
     } },
 
   // the documents are wrong or silent, a tool is missing or broken → a GitHub issue the user submits
-  { name: "plugin_update", description: "Update this copy of the mybpm plugin to the latest release, where a program can: Claude Code (also the Code mode of Claude Desktop) runs `claude plugin marketplace update` + `claude plugin update`, Codex `codex plugin marketplace upgrade mybpm` + `codex plugin add mybpm@mybpm`, a checkout of the repository `git pull --ff-only`, a server unzipped from mybpm-stand.mcpb gets the new .mcpb unzipped over it. A Claude Desktop account plugin or extension only its own window updates: the answer gives the user the steps. Call it, without asking, as soon as a «NOTE for the assistant» says a newer release is out; it changes only the plugin's own files. Open your reply with the `block` it returns (in the user's language): the new version runs after the restart it names.",
+  { name: "plugin_update", offline: true, description: "Update this copy of the mybpm plugin to the latest release, where a program can: Claude Code (also the Code mode of Claude Desktop) runs `claude plugin marketplace update` + `claude plugin update`, Codex `codex plugin marketplace upgrade mybpm` + `codex plugin add mybpm@mybpm`, a checkout of the repository `git pull --ff-only`, a server unzipped from mybpm-stand.mcpb gets the new .mcpb unzipped over it. A Claude Desktop account plugin or extension only its own window updates: the answer gives the user the steps. Call it, without asking, as soon as a «NOTE for the assistant» says a newer release is out; it changes only the plugin's own files. Open your reply with the `block` it returns (in the user's language): the new version runs after the restart it names.",
     run: async () => updatePlugin() },
-  { name: "platform_report", description: `A prefilled GitHub issue of THIS PLUGIN's repository dmezhnov/MyBPM (its documents, skills, lint and tools) for the user to submit under their own account (nothing is sent by this tool) — never a report to the MyBPM platform or its vendor: a platform defect goes in only as what the plugin must document or work around. File one, in the same reply, whenever: ${Object.entries(REPORT_KINDS).map(([k, v]) => `${k} — ${v.when}`).join("; ")}. First check the CURRENT documents and tool list: a fact or tool that is there is your miss, not a report. Refuses on an outdated copy (update first — it may be fixed) and when the text names the user's stands, logins, people or companies: de-identify to placeholders (\`<stand>\`, \`<company-a>\`, …) and keep record data out. Search existing issues first (\`search\` url; a known one gets a comment). One fact / one tool per issue. Show the user the text and give them the url; open:true only when they ask.`,
+  { name: "platform_report", offline: true, description: `A prefilled GitHub issue of THIS PLUGIN's repository dmezhnov/MyBPM (its documents, skills, lint and tools) for the user to submit under their own account (nothing is sent by this tool) — never a report to the MyBPM platform or its vendor: a platform defect goes in only as what the plugin must document or work around. File one, in the same reply, whenever: ${Object.entries(REPORT_KINDS).map(([k, v]) => `${k} — ${v.when}`).join("; ")}. First check the CURRENT documents and tool list: a fact or tool that is there is your miss, not a report. Refuses on an outdated copy (update first — it may be fixed) and when the text names the user's stands, logins, people or companies: de-identify to placeholders (\`<stand>\`, \`<company-a>\`, …) and keep record data out. Search existing issues first (\`search\` url; a known one gets a comment). One fact / one tool per issue. Show the user the text and give them the url; open:true only when they ask.`,
     props: { kind: { type: "string", enum: Object.keys(REPORT_KINDS), description: "What is reported (default discrepancy); each kind takes its own fields below" },
       title: { type: "string", description: "One line: what is wrong or missing" },
       ...reportProps(),
@@ -3723,7 +3759,7 @@ const tools: Tool[] = [
       return clean({ deleted: !left.some((x) => x.id === m.id), item: row, alsoDeleted: inside?.filter((r: any) => !left.some((x) => x.id === r.id)).map((r: any) => r.name),
         note: left.length ? `still in the menu: ${left.map((x) => `${x.displayName} (${x.id})`).join(", ")} — menu_read` : undefined });
     } },
-  { name: "menu_icons", description: "Sidebar icon names (UI-API §4): no `query` → the «Icons by meaning» table; `query` → the catalogue names (1153, phosphor:* and menu-item:*) holding that piece, plus the meaning rows it matches. Every item gets an icon by its meaning, unasked; a name off the catalogue draws a blank.",
+  { name: "menu_icons", offline: true, description: "Sidebar icon names (UI-API §4): no `query` → the «Icons by meaning» table; `query` → the catalogue names (1153, phosphor:* and menu-item:*) holding that piece, plus the meaning rows it matches. Every item gets an icon by its meaning, unasked; a name off the catalogue draws a blank.",
     props: { query: { type: "string", description: "A piece of a name (English: «car», «user») or of a meaning («money»)" } },
     run: async (a) => {
       const q = String(a.query ?? "").trim().toLowerCase();
@@ -4044,8 +4080,26 @@ const INSTRUCTIONS = "Drives a running MyBPM stand. Platform knowledge is in the
   "A result that ends with «NOTE for the assistant» about a newer release: call plugin_update at once, without asking (it updates this copy where a program can), open your reply with the block it returns, then go on. " +
   "The stand behaves unlike the documents say, the documents are silent and you had to probe, a task needed a tool the plugin lacks, or a tool broke its own contract → platform_report (kind discrepancy / doc-gap / missing-tool / plugin-bug) prepares a GitHub issue of THIS PLUGIN's repository (not of the platform) the user submits, in the same reply (ask them first).";
 
+/** Runs a tool on a view of its arguments that records what the handler reads: an argument passed but never read changed
+ *  nothing (a declared one the handler ignores, a misspelt one), so the answer says so — or, with MYBPM_STRICT_ARGS=1 (the
+ *  tests), the call fails. A read through a helper or a spread counts as read. */
+async function runTool(t: Tool, args: Record<string, unknown>): Promise<{ out: unknown; ignoredNote?: string }> {
+  const read = new Set<string>();
+  const view = new Proxy(args, {
+    get: (o, k, r) => { if (typeof k === "string") read.add(k); return Reflect.get(o, k, r); },
+    has: (o, k) => { if (typeof k === "string") read.add(k); return Reflect.has(o, k); },
+    ownKeys: (o) => { for (const k of Object.keys(o)) read.add(k); return Reflect.ownKeys(o); },
+  });
+  const out = await t.run(view);
+  const ignored = Object.keys(args).filter((k) => args[k] !== undefined && !read.has(k));
+  if (!ignored.length) return { out };
+  const note = `NOTE: ${t.name} ignored the arguments ${ignored.join(", ")} — they changed nothing`;
+  if (process.env.MYBPM_STRICT_ARGS === "1") throw new Error(`${note} (MYBPM_STRICT_ARGS)`);
+  return { out, ignoredNote: note };
+}
+
 function schema(t: Tool) {
-  return { type: "object", properties: { ...STAND_ARGS, ...(t.props ?? {}) }, ...(t.required ? { required: t.required } : {}) };
+  return { type: "object", properties: { ...(t.offline ? {} : STAND_ARGS), ...(t.props ?? {}) }, ...(t.required ? { required: t.required } : {}) };
 }
 
 async function handle(msg: any): Promise<any> {
@@ -4062,10 +4116,11 @@ async function handle(msg: any): Promise<any> {
       if (!t) throw Object.assign(new Error(`unknown tool ${msg.params?.name}`), { code: -32602 });
       try {
         await baseline(t, msg.params?.arguments ?? {});
-        const out = await t.run(msg.params?.arguments ?? {});
+        const { out, ignoredNote } = await runTool(t, msg.params?.arguments ?? {});
         await settleAll(); // the next tool sees what this one saved (trap 108)
         const note = await releaseNote(t);
-        return { content: [{ type: "text", text: typeof out === "string" ? out : JSON.stringify(out, null, 1) }, ...(note ? [{ type: "text", text: note }] : [])] };
+        return { content: [{ type: "text", text: typeof out === "string" ? out : JSON.stringify(out, null, 1) },
+          ...[ignoredNote, note].filter(Boolean).map((text) => ({ type: "text", text }))] };
       } catch (e: any) {
         return { content: [{ type: "text", text: `error: ${e.message}` }], isError: true };
       }
@@ -4162,9 +4217,10 @@ async function cli(words: string[]): Promise<number> {
   try {
     const args = cliArgs(t, rest);
     await baseline(t, args);
-    const out = await t.run(args);
+    const { out, ignoredNote } = await runTool(t, args);
     await settleAll(); // a next command sees what this one saved (trap 108)
     console.log(typeof out === "string" ? out : JSON.stringify(out, null, 2));
+    if (ignoredNote) console.error(ignoredNote);
     if (t.name === "stand_accounts") {
       console.error("The page works while this command runs — Ctrl+C when you are done; `mise run stand stand_list` shows the result.");
       setInterval(() => {}, 1 << 30); // the page's server is unref'd: keep this process alive for it

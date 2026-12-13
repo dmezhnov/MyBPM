@@ -469,6 +469,7 @@ function mcp(path: string, params: any, body: any, token: string, file?: Uint8Ar
     }
     // records: the registry (columns only, CREATED_AT DESC), values per tab, the §6a draft cycle, the §6b form cycle, the delete
     case "v2/business-object-instance/load-bo-instance-bracket-table": {
+      if (boById(body.boId)?.boCategory === "BO_PANEL") return { errorType: "UnsupportedOperationException", message: `${body.boId} :: there is no boi table for BO with type: BO_PANEL` };
       const co = boById(body.boId)?.co;
       if (co) { // a composite's registry: its attribute columns; rows of the sources are not emulated
         const heads = co.fields.filter((x) => x.tableColToShow).sort((a, b) => (a.tableColOrderIndex ?? 0) - (b.tableColOrderIndex ?? 0));
@@ -905,9 +906,18 @@ function exportZip(): Uint8Array {
     { name: "data-mock/metadata.mybpm", data: enc.encode(`objectCount-${lines.length}`) }]);
 }
 
+// requests in flight: MOCK_LATENCY_MS holds each one, GET /max-in-flight tells the most seen at once (the client's per-stand limit)
+let inFlight = 0, maxInFlight = 0;
 Bun.serve({
   port: Number(Bun.env.PORT ?? 8080),
   async fetch(req) {
+    if (new URL(req.url).pathname === "/max-in-flight") return Response.json(maxInFlight);
+    inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+    try { await Bun.sleep(Number(Bun.env.MOCK_LATENCY_MS ?? 0)); return await serve(req); } finally { inFlight--; }
+  },
+});
+
+async function serve(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/latest/plugin.json") return Response.json({ version: "99.0.0" }); // the MCP server's release check
     let payload: any = {}, file: Uint8Array | undefined, form: Record<string, string> = {};
@@ -924,6 +934,5 @@ Bun.serve({
     const special = Bun.env.MOCK_MCP ? mcp(url.pathname, params, body, req.headers.get("token") ?? "", file) : undefined;
     if (special instanceof Response) return special;
     return new Response(JSON.stringify(special !== undefined ? special : answer(url.pathname, params, body)), { headers: { "Content-Type": "application/json" } });
-  },
-});
+}
 console.log(`mock stand up on ${Bun.env.PORT ?? 8080}`);
