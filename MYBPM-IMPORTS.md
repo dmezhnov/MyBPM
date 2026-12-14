@@ -6020,6 +6020,11 @@ F-timeToString-K-FIX-T-Date                          Время в строку 
 operators: NotEq Eq
 ```
 
+The «(рабочие)» functions and `isDayOff` count by the stand's working-time schedule `[I]`: weekday working hours
+plus periods of «Выходные и праздничные дни», kept per org unit (company, department, group, user; a unit without
+its own inherits its parent's). `isDayOff` reads the company's; `irgUnit` of `incWorkingDate` picks the unit. No
+archive, script or xlsx sets that schedule: it is set on the stand (`MYBPM-UI-API.md` §5p).
+
 **Период `Period` (PERIOD, PERIOD_TIME)**
 
 ```text

@@ -5973,6 +5973,48 @@ version is published may create its record (no result written) and then leave ev
 included, answering nginx 502 for about a minute. Space TEST-mode experiments out and watch `load-auth-info`
 between calls.
 
+### 5p. Working time — working days, days off and holidays `[I]`
+
+The company's calendar of working days, days off and holidays is a schedule kept per **org unit**: the company,
+a department, a group, a user. There is no separate holiday dictionary and no calendar import; a structure archive
+carries no schedule.
+
+- **Where**: page «Компания» (`/company`) → pick the unit in the org tree → the header «Рабочее время» above its
+  profile (a click on the unit's name goes back to the profile). The screen has two lists:
+  - «Рабочие дни» — the seven weekdays, each with its working hours ticked hour by hour, plus date periods
+    made working (a transferred working Saturday);
+  - «Выходные и праздничные дни» — date periods (a calendar range picker), each with a free-text description
+    («Новый год»).
+- **Inheritance**: the company has its own schedule; a department, group or user inherits its parent's
+  («Расписание наследовано от "…"»), the screen greyed out, until «Создание собственного расписания» copies the
+  parent's into an own one.
+- **API** — controller `v2/working-time`, all `POST` with query parameters:
+
+| Call | Parameters | Does |
+|---|---|---|
+| `load-working-time-details` | `orgNodeId, type` (`COMPANY` / `DEPARTMENT` / `GROUP` / `PERSON`) | the unit's schedule: `workingTimeId`, `workingDays[]`, `daysOff[]`, `parentInfo` (set while inherited) |
+| `clone-and-load-working-time-details` | `orgNodeId, type` | creates the unit's own schedule from the parent's |
+| `add-period-to-days-off` / `add-period-to-working-days` | `workingTimeId, startDate, endDate` | adds a period; answers the new row |
+| `remove-from-days-off` / `remove-from-working-days` | `workingTimeRecId` | removes a row (a weekday row becomes free) |
+| `add-hour-to-day` / `remove-hour-from-day` | `workingTimeRecId, hour` | ticks / unticks one hour of a weekday |
+| `update-description` | `workingTimeRecId, description` | the row's description |
+
+- **Who may change it**:
+  - The page needs `VIEW_PAGE_company`: «Суперадмин» (`ADMIN`), «Администратор пользователей»
+    (`ACCESS_ALLOWED_CONTROL_PERSON`), and any role whose access group shows a menu item of type «Компания»
+    (`COMPANY_MANAGER`, §4 «Menu-item rights»).
+  - On the page the edit controls are hidden only from «Пользователь» (`ACCESS_ALLOWED`), who sees the schedule
+    read-only.
+  - **The API checks no role**: every logged-in user of the company can call the write routes above. Restrict who
+    changes holidays by who reaches the page, not by the API.
+- **What reads it**:
+  - the Block IDE date functions «праздничный или выходной день» (`isDayOff`, the company's schedule),
+    «увеличить (рабочие)» (`incWorkingDate`, its `irgUnit` picks the unit whose schedule counts) and
+    «разница (рабочие)» (`MYBPM-IMPORTS.md` §12a «Дата»);
+  - Form-step timers set to «Рабочее» (`workingTime`, §5f «Configuring the figures»);
+  - the process schedule «каждый рабочий день» / «каждый последний рабочий день месяца» (§5f «The process editor
+    in the UI»).
+
 ## 6. Records: Excel import and export
 
 Records (instances) are imported as **Excel files into a BO registry** (the registry's ⋮ at the bottom right →
