@@ -2,12 +2,13 @@
 bun = "1.5.0"
 
 [tasks.skills-check]
-description = "Check the skills against their reference files: every heading a SKILL.md routes to exists, the routing table of each SKILL.md is the generated one, no reference file is over 95k chars (~25k tokens), every «§X» names a heading of either document, and every cookbook (## 0….COOKBOOK) and every SKILL.md carries the last check «Does it do the user's job?»"
+description = "Check the skills against their reference files: every heading a SKILL.md routes to exists, the routing table of each SKILL.md is the generated one, no reference file is over 95k chars (~25k tokens), every «§X» names a heading of either document, the link block at the top of each reference file is the generated one and each of its links opens a file that holds the named sections, and every cookbook (## 0….COOKBOOK) and every SKILL.md carries the last check «Does it do the user's job?»"
 shell = "bun -e"
 run = '''
-import { DOCS, MAX_FILE_CHARS, docText, referenceFiles, referencesTable, sectionIds, type Doc } from "./tools/docs.ts";
+import { DOCS, MAX_FILE_CHARS, docText, referenceFiles, referencesTable, sectionIds, sectionIndex, withLinks, withoutLinks, type Doc } from "./tools/docs.ts";
 const LAST_CHECK = "Does it do the user's job? — the last check";
-let bad = 0;
+let bad = 0, linked = 0;
+const index = await sectionIndex();
 const texts = Object.fromEntries(await Promise.all(Object.keys(DOCS).map(async (d) => [d, await docText(d as Doc)])));
 const ids = Object.fromEntries(Object.entries(texts).map(([d, t]) => [d, sectionIds(t)]));
 for (const [doc, name] of Object.entries(DOCS) as [Doc, string][]) {
@@ -20,7 +21,14 @@ for (const [doc, name] of Object.entries(DOCS) as [Doc, string][]) {
   if (!skill.includes(await referencesTable(doc))) { console.error(`${name}: the routing table in SKILL.md is stale — run mise run skills-gen`); bad++; }
   if (!skill.includes(LAST_CHECK)) { console.error(`${name}: SKILL.md has no «${LAST_CHECK}»`); bad++; }
   for (const f of referenceFiles(doc)) {
-    const n = (await Bun.file(f).text()).length;
+    const text = await Bun.file(f).text(), n = text.length;
+    if (withLinks(text, f.split("/").pop()!, doc, index) !== text) { console.error(`${f}: the link block is stale — run mise run skills-gen`); bad++; }
+    for (const [, named, path] of text.slice(0, text.length - withoutLinks(text).length).matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)) {
+      const target = Bun.file(new URL(path, `file://${process.cwd()}/${f}`));
+      const held = (await target.exists()) ? sectionIds(withoutLinks(await target.text())) : new Set<string>();
+      for (const id of named.split(", ")) if (!held.has(id)) { console.error(`${f}: the link to ${path} names ${id}, no such file or heading`); bad++; }
+      linked++;
+    }
     if (n > MAX_FILE_CHARS) { console.error(`${f}: ${n} chars, over ${MAX_FILE_CHARS} — split it at a "### " heading`); bad++; }
   }
   // «§X» names a section of this document or of the other one (a cross-document reference)
@@ -36,6 +44,7 @@ for (const [doc, name] of Object.entries(DOCS) as [Doc, string][]) {
   }
   console.log(`${name}: ${anchors.length} anchors, ${referenceFiles(doc).length} reference files, ${cookbooks.length} cookbook(s) checked`);
 }
+console.log(`${linked} links between reference files checked`);
 if (bad) process.exit(1);
 '''
 
@@ -48,11 +57,13 @@ for (const doc of Object.keys(DOCS) as Doc[]) { await Bun.write(doc, await docTe
 '''
 
 [tasks.skills-gen]
-description = "Generate what a skill ships beside its reference files: skills/mybpm-imports/scripts/lint-archive.js = the lintArchive block of MYBPM-IMPORTS.md 0.10 inside the wrapper tools/lint-archive-cli.js, and the routing table of each SKILL.md (one line per reference file with its headings)"
+description = "Generate what a skill ships beside its reference files: skills/mybpm-imports/scripts/lint-archive.js = the lintArchive block of MYBPM-IMPORTS.md 0.10 inside the wrapper tools/lint-archive-cli.js, the routing table of each SKILL.md (one line per reference file with its headings), and the link block at the top of each reference file (the files that hold the sections its text names)"
 shell = "bun -e"
 run = '''
-import { DOCS, docText, referencesTable, withTable, type Doc } from "./tools/docs.ts";
+import { DOCS, docText, referenceFiles, referencesTable, sectionIndex, withLinks, withTable, type Doc } from "./tools/docs.ts";
+const index = await sectionIndex();
 for (const [doc, name] of Object.entries(DOCS) as [Doc, string][]) {
+  for (const r of referenceFiles(doc)) await Bun.write(r, withLinks(await Bun.file(r).text(), r.split("/").pop()!, doc, index));
   const f = `skills/${name}/SKILL.md`;
   await Bun.write(f, withTable(await Bun.file(f).text(), await referencesTable(doc)));
 }
@@ -907,6 +918,7 @@ for (const [name, t] of Object.entries<any>(Bun.TOML.parse(await Bun.file("mise.
 // the root documents are built from the reference files, never committed on test (CI commits them to main)
 await $`mise run docs-build`;
 if ((await $`git ls-files MYBPM-IMPORTS.md MYBPM-UI-API.md`.text()).trim()) { console.error("MYBPM-IMPORTS.md / MYBPM-UI-API.md are tracked — they are built (mise run docs-build): git rm --cached them"); process.exit(1); }
+await $`bun test ./tools/docs.test.ts`;
 await $`mise run skills-check`;
 // the Codex manifest is derived from the Claude one and committed (mise publish regenerates it)
 await $`bun tools/codex-manifest.bun.ts --check`;
