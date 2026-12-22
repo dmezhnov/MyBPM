@@ -27,6 +27,7 @@
  *             marked INVALID (keep it out of the medians)
  *   $, turns, s  from the trace's result event
  */
+import { docText } from "./docs.ts";
 const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const args = Bun.argv.slice(2);
 const runsDir = args.find(a => !a.startsWith("--")) ?? `${ROOT}/tools/out/eval-crm`;
@@ -37,9 +38,7 @@ async function coreEnd(label: string): Promise<number> {
   // the run label starts with the doc version ("1.4.93-…") or "current-…"
   const ver = label.split("-")[0];
   if (coreEndCache.has(ver)) return coreEndCache.get(ver)!;
-  const doc = ver === "current"
-    ? await Bun.file(`${ROOT}/MYBPM-IMPORTS.md`).text()
-    : await Bun.$`git -C ${ROOT} show v${ver}:MYBPM-IMPORTS.md`.text();
+  const doc = await docText("MYBPM-IMPORTS.md", ver === "current" ? undefined : `v${ver}`);
   const n = doc.split("\n").findIndex(l => l.startsWith("### 0.11")) + 1;
   coreEndCache.set(ver, n);
   return n;

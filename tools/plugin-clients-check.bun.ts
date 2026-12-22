@@ -4,6 +4,8 @@
 // to install (installIn) or its update command from a place that tells how to update (updateIn).
 // Run: bun tools/plugin-clients-check.bun.ts [--root <dir>]   (exit 1 with the list of gaps)
 
+import { DOCS, docText, referencesDir, type Doc } from "./docs.ts";
+
 type Client = { dir: string; client: string; install: string[]; update: string[] };
 type Table = { installIn: string[]; updateIn: string[]; clients: Client[] };
 
@@ -18,6 +20,12 @@ async function manifestDirs(): Promise<string[]> {
     return [...dirs].sort();
 }
 
+/** A file's text; a platform document is glued from its reference files when they are there (it is built, not committed). */
+async function textOf(f: string): Promise<string> {
+    if (f in DOCS && (await Bun.$`test -d ${root}/${referencesDir(f as Doc)}`.nothrow().quiet()).exitCode === 0) return docText(f as Doc, undefined, root);
+    return Bun.file(`${root}/${f}`).text();
+}
+
 const gaps: string[] = [];
 for (const dir of await manifestDirs())
     if (!table.clients.some((c) => c.dir === dir)) gaps.push(`${dir}/plugin.json has no row in tools/plugin-clients.json`);
@@ -25,7 +33,7 @@ for (const c of table.clients) {
     if (!(await Bun.file(`${root}/${c.dir}/plugin.json`).exists())) gaps.push(`${c.client}: ${c.dir}/plugin.json does not exist`);
     for (const [cmds, files] of [[c.install, table.installIn], [c.update, table.updateIn]] as const)
         for (const f of files) {
-            const text = await Bun.file(`${root}/${f}`).text();
+            const text = await textOf(f);
             for (const cmd of cmds) if (!text.includes(cmd)) gaps.push(`${c.client}: ${f} lacks \`${cmd}\``);
         }
 }

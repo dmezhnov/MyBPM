@@ -113,11 +113,12 @@
 import { createHash } from "node:crypto"; // Bun.hash is not a cryptographic digest; sha256 keeps ids reproducible
 import { scriptBody, toArchiveScript, type ProcessSpec } from "./process-builder.ts";
 import { zip } from "./zip.ts";
+import { docText } from "./docs.ts";
 import { cellOf, cellTable, itemsOf, loneColsOf, minColsOf, rowsOf, type CellRule } from "./cell-table.ts";
 
 const PKG = "kz.greetgo.mybpm.reg.structure.model.dto";
 /** Rows, place and width of each field kind: the table «Cell of each type» of MYBPM-IMPORTS.md 0.8, the one the lint checks against. */
-const CELLS = cellTable(await Bun.file(`${import.meta.dir}/../MYBPM-IMPORTS.md`).text());
+const CELLS = cellTable(await docText("MYBPM-IMPORTS.md"));
 if (!Object.keys(CELLS).length) throw new Error("MYBPM-IMPORTS.md 0.8 holds no table «Cell of each type»");
 
 const args = new Set(Bun.argv.slice(2));

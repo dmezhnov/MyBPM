@@ -992,13 +992,13 @@ var CELLS;
 function cells() {
   if (CELLS)
     return CELLS;
-  const tries = [import_node_path.join(HERE, "..", "MYBPM-IMPORTS.md"), import_node_path.join(HERE, "..", "skills", "mybpm-imports", "MYBPM-IMPORTS.md")];
-  const doc = tries.find(import_node_fs.existsSync);
-  if (!doc)
-    throw new Error(`MYBPM-IMPORTS.md not found (tried ${tries.join(", ")}) — the cell heights and widths come from its table «Cell of each type» (0.8)`);
-  CELLS = cellTable(import_node_fs.readFileSync(doc, "utf8"));
+  const dir = import_node_path.join(HERE, "..", "skills", "mybpm-imports", "references");
+  if (!import_node_fs.existsSync(dir))
+    throw new Error(`${dir} not found — the cell heights and widths come from the table «Cell of each type» of MYBPM-IMPORTS.md (0.8)`);
+  const doc = import_node_fs.readdirSync(dir).filter((n) => n.endsWith(".md")).sort().map((n) => import_node_fs.readFileSync(import_node_path.join(dir, n), "utf8")).join("");
+  CELLS = cellTable(doc);
   if (!Object.keys(CELLS).length)
-    throw new Error(`${doc} holds no table «Cell of each type» in 0.8`);
+    throw new Error(`${dir} holds no table «Cell of each type» (MYBPM-IMPORTS.md 0.8)`);
   return CELLS;
 }
 var HEADING = (t) => `<div style="font-size:18px;font-weight:700;color:#1f2d3d;border-bottom:1px solid #d9dee5;padding-bottom:6px">${t}</div>`;
@@ -1073,7 +1073,7 @@ var UNCOMPARED = new Set([
 function offBy(sent, got) {
   const norm = (v) => v === undefined || v === null || v === false ? null : v;
   if (Array.isArray(sent)) {
-    if (!sent.every((x) => x && typeof x === "object" && ("isDefault" in x)))
+    if (!sent.every((x) => x && typeof x === "object" && "isDefault" in x))
       return "";
     const want = sent.find((x) => x.isDefault)?.id, have = (got ?? []).find((x) => x.isDefault)?.id;
     return want && want !== have ? `default tab ${have} kept, not ${want}` : "";
@@ -2345,7 +2345,7 @@ async function runWays(s, bo, boProcessId) {
         target: target?.code,
         fields: Object.keys(w.fieldIdsSet ?? {}).map(code),
         variants: Object.keys(w.changeVariantSet ?? {}),
-        values: w.fieldValues && Object.fromEntries(Object.entries(w.fieldValues).filter(([k]) => !w.useFieldValuesSet || (k in w.useFieldValuesSet)).map(([k, v]) => [code(k), v])),
+        values: w.fieldValues && Object.fromEntries(Object.entries(w.fieldValues).filter(([k]) => !w.useFieldValuesSet || k in w.useFieldValuesSet).map(([k, v]) => [code(k), v])),
         schedule: w.schedule
       }));
     }

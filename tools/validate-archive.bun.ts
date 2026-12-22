@@ -11,6 +11,7 @@
  *   bun tools/validate-archive.bun.ts <file.mybpm.zip> [--json] [--source <the export it amends>]
  */
 import { unzip } from "./zip.ts";
+import { docText } from "./docs.ts";
 
 type Sev = "FATAL" | "ERROR" | "WARN";
 const ROOT = import.meta.dir + "/..";
@@ -20,7 +21,7 @@ const file = Bun.argv.slice(2).find((a, i, all) => !a.startsWith("--") && all[i 
 const asJson = Bun.argv.includes("--json");
 if (!file) { console.error("usage: validate-archive.bun.ts <file.mybpm.zip> [--json] [--source <export.mybpm.zip>]"); process.exit(2); }
 
-const doc = await Bun.file(`${ROOT}/MYBPM-IMPORTS.md`).text();
+const doc = await docText("MYBPM-IMPORTS.md");
 const block = doc.match(/```js\n(function lintArchive[\s\S]*?\n)```/)?.[1];
 if (!block) { console.error("MYBPM-IMPORTS.md 0.10: no lintArchive block"); process.exit(2); }
 const lintArchive = new Function(`${block}\nreturn lintArchive;`)() as (jsonl: string, doc: string, meta?: string, source?: string) => string;

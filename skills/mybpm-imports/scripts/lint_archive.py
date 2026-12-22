@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Python port of `lintArchive` (MYBPM-IMPORTS.md 0.10) with the command line of lint-archive.js — for a chat
 # that runs Python but no JavaScript. Same input, same output lines, same exit code as lint-archive.js.
-# Run: python3 lint_archive.py <archive.mybpm.zip> [MYBPM-IMPORTS.md] [--source <the export it amends>]
+# Run: python3 lint_archive.py <archive.mybpm.zip> [MYBPM-IMPORTS.md | references/] [--source <the export it amends>]
 #      (Python >= 3.8, standard library only; exit 1 while a defect line is left)
 #
 # Hand-written, NOT generated: after a change of `lintArchive` in MYBPM-IMPORTS.md 0.10 port it here line by
@@ -1518,16 +1518,26 @@ def layout(names):
     return [] if ok else [f"FATAL zip holds {json.dumps(names, ensure_ascii=False, separators=(',', ':'))} — exactly data-<name>/0000001.mybpm and data-<name>/metadata.mybpm, one folder at the top (0.1)"]
 
 
-# The document sits beside the skill folder in the claude.ai zip and at the repository root in a checkout
-# or the installed plugin.
+# The document is the skill's reference files glued in name order (references/ beside scripts/, in the
+# repository, the plugin and the claude.ai zip); a path given on the command line is the document itself or a
+# folder of reference files.
 def doc_text(given):
     here = os.path.dirname(os.path.abspath(__file__))
-    tries = [given] if given else [os.path.join(here, "..", "MYBPM-IMPORTS.md"), os.path.join(here, "..", "..", "..", "MYBPM-IMPORTS.md")]
+    tries = [given] if given else [os.path.join(here, "..", "references"), os.path.join(here, "..", "MYBPM-IMPORTS.md"), os.path.join(here, "..", "..", "..", "MYBPM-IMPORTS.md")]
     found = next((f for f in tries if os.path.exists(f)), None)
     if not found:
-        raise RuntimeError(f"MYBPM-IMPORTS.md not found (tried {', '.join(tries)}) — pass its path as the second argument")
-    with open(found, encoding="utf-8") as h:
-        return h.read()
+        raise RuntimeError(f"MYBPM-IMPORTS.md not found (tried {', '.join(tries)}) — pass the document or its references folder as the second argument")
+    if not os.path.isdir(found):
+        with open(found, encoding="utf-8") as h:
+            return h.read()
+    parts = sorted(n for n in os.listdir(found) if n.endswith(".md"))
+    if not parts:
+        raise RuntimeError(f"{found}: no .md reference files")
+    out = []
+    for n in parts:
+        with open(os.path.join(found, n), encoding="utf-8") as h:
+            out.append(h.read())
+    return "".join(out)
 
 
 def main(argv):
@@ -1542,7 +1552,7 @@ def main(argv):
         src = args[at + 1] if at + 1 < len(args) else ""
         del args[at:at + 2]
     if not args or src == "":
-        print("usage: python3 lint_archive.py <archive.mybpm.zip | 0000001.mybpm> [MYBPM-IMPORTS.md] [--source <the export it amends>]", file=sys.stderr)
+        print("usage: python3 lint_archive.py <archive.mybpm.zip | 0000001.mybpm> [MYBPM-IMPORTS.md | references/] [--source <the export it amends>]", file=sys.stderr)
         return 2
     try:
         names, jsonl, meta = archive(args[0])

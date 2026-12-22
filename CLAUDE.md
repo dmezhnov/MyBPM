@@ -31,15 +31,24 @@ platform facts into them (marked `[C]` confirmed / `[I]` inferred / `[U]` unveri
 
 Rule of thumb: **format → `MYBPM-IMPORTS.md`, transport → `MYBPM-UI-API.md`.**
 
+**Each document is written as the reference files of its skill and only built whole**: `skills/mybpm-imports/references/*.md`
+glued in name order = `MYBPM-IMPORTS.md`, `skills/mybpm-stand/references/*.md` = `MYBPM-UI-API.md`. Edit the
+reference files, never the root documents: `mise run docs-build` builds them, they are not committed on `test`, and CI
+commits them to `main` after a green run. A file stays under 95k chars (~25k tokens; `mise run skills-check` fails
+over it): a part that grows past it is split at a `### ` heading into a new file whose name keeps the order
+(`NN-<section>-<slug>.md`; `05a-…` sorts between `05-…` and `06-…`). Tools read a document through
+`docText()` of `tools/docs.ts`, never the root file.
+
 `tools/` holds the generators, validators and API clients used to confirm those facts; each file says at
 the top what it does and how to run it. The stand host is always passed in — none of them has a default.
 
 ## Skills
-The repository is also a Claude Code plugin (`.claude-plugin/`) with two skills that wrap the documents:
-`skills/mybpm-imports` → `MYBPM-IMPORTS.md`, `skills/mybpm-stand` → `MYBPM-UI-API.md`. The documents are
-NOT copied into the skills — each `SKILL.md` routes to headings by their literal text, so **after
-renaming or renumbering a heading run `mise run skills-check`**. `mise run skills-zip` packs
-`dist/skills/<name>.zip` (skill + its document) for upload to claude.ai.
+The repository is also a Claude Code plugin (`.claude-plugin/`) with two skills that carry the documents as their
+reference files: `skills/mybpm-imports` → `MYBPM-IMPORTS.md`, `skills/mybpm-stand` → `MYBPM-UI-API.md`. Each
+`SKILL.md` holds a generated list of its reference files with the headings in each (`mise run skills-gen`) and routes
+to headings by their literal text, so **after adding, renaming or renumbering a heading or a file run
+`mise run skills-gen` and `mise run skills-check`**. `mise run skills-zip` packs `dist/skills/<name>.zip`
+(SKILL.md + references/ + scripts) for upload to claude.ai.
 
 The skill ships the form lint twice: `scripts/lint-archive.js` is GENERATED from the `lintArchive` block of
 `MYBPM-IMPORTS.md` 0.10 (`mise run skills-gen`), `scripts/lint_archive.py` is a HAND port for chats with Python
@@ -51,8 +60,10 @@ the document first, then ported.
 
 **Releases go through `mise publish <version> "<message>"`, never a direct push to `main`**: it runs
 `mise test`, writes the version into `.claude-plugin/plugin.json`, commits everything and pushes to
-`test`; `.github/workflows/publish.yml` reruns `mise test` there and, only if green, fast-forwards
-`main` (via the `RELEASE_SSH_KEY` deploy key) and creates the release `v<version>` with the skill zips.
+`test`; `.github/workflows/publish.yml` reruns `mise test` there and, only if green, merges `test` into
+`main` with a commit of the built root documents (via the `RELEASE_SSH_KEY` deploy key) and creates the release
+`v<version>` with the skill zips. `main` is therefore not a fast-forward of `test`: **work and publish on the local
+branch `test`** (`mise publish` refuses any other branch).
 **English for everything the repository shows**: the README, the GitHub «About» description and every commit
 message (the `mise publish` message included, so the release notes are English too).
 **Every release takes in the open Renovate PRs first**: before `mise publish`, `gh pr list --author app/renovate`;
