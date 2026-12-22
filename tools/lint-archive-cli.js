@@ -47,14 +47,18 @@ function layout(names) {
   return ok ? [] : [`FATAL zip holds ${JSON.stringify(names)} — exactly data-<name>/0000001.mybpm and data-<name>/metadata.mybpm, one folder at the top (0.1)`];
 }
 
-// The document sits beside the skill folder in the claude.ai zip and at the repository root in a checkout
-// or the installed plugin.
+// The document is the skill's reference files glued in name order (references/ beside scripts/, in the
+// repository, the plugin and the claude.ai zip); a path given on the command line is the document itself or a
+// folder of reference files.
 function docText(given) {
   const here = path.dirname(path.resolve(process.argv[1]));
-  const tries = given ? [given] : [path.join(here, "..", "MYBPM-IMPORTS.md"), path.join(here, "..", "..", "..", "MYBPM-IMPORTS.md")];
+  const tries = given ? [given] : [path.join(here, "..", "references"), path.join(here, "..", "MYBPM-IMPORTS.md"), path.join(here, "..", "..", "..", "MYBPM-IMPORTS.md")];
   const found = tries.find((f) => fs.existsSync(f));
-  if (!found) throw new Error(`MYBPM-IMPORTS.md not found (tried ${tries.join(", ")}) — pass its path as the second argument`);
-  return fs.readFileSync(found, "utf8");
+  if (!found) throw new Error(`MYBPM-IMPORTS.md not found (tried ${tries.join(", ")}) — pass the document or its references folder as the second argument`);
+  if (!fs.statSync(found).isDirectory()) return fs.readFileSync(found, "utf8");
+  const parts = fs.readdirSync(found).filter((n) => n.endsWith(".md")).sort();
+  if (!parts.length) throw new Error(`${found}: no .md reference files`);
+  return parts.map((n) => fs.readFileSync(path.join(found, n), "utf8")).join("");
 }
 
 // import() works in both module kinds; top-level await would not parse as CommonJS.
@@ -64,7 +68,7 @@ function docText(given) {
   const args = process.argv.slice(2), at = args.indexOf("--source"), src = at < 0 ? undefined : args.splice(at, 2)[1];
   const [file, doc] = args;
   if (!file || (at >= 0 && !src)) {
-    console.error("usage: node lint-archive.js <archive.mybpm.zip | 0000001.mybpm> [MYBPM-IMPORTS.md] [--source <the export it amends>]");
+    console.error("usage: node lint-archive.js <archive.mybpm.zip | 0000001.mybpm> [MYBPM-IMPORTS.md | references/] [--source <the export it amends>]");
     process.exit(2);
   }
   const a = archive(file), out = [...layout(a.names), lintArchive(a.jsonl, docText(doc), a.meta, src && archive(src).jsonl)].join("\n");

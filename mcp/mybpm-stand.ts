@@ -765,15 +765,16 @@ const BO_ = "v2/business-objects/";
 const ru = (v: string | null) => ({ KAZ: null, ENG: null, RUS: v, QAZ: null });
 const WIDGETS = ["BUTTON", "IFRAME", "SIGNATURE", "CAPTCHA", "CURRENT_DATE", "CURRENT_DAY", "CURRENT_MONTH", "CURRENT_DAY_AND_MONTH", "CURRENT_YEAR", "CURRENT_USER"];
 const NATIVES = ["CREATED_AT", "CREATED_BY", "LAST_MODIFIED_AT", "LAST_MODIFIED_BY", "OPEN_COUNT", "IN_MIGRATION_UPDATED_AT"];
-/** The table «Cell of each type» (MYBPM-IMPORTS.md 0.8): the document beside the server in the repository and the .mcpb, beside the skill in the plugin zip. */
+/** The table «Cell of each type» (MYBPM-IMPORTS.md 0.8): in the skill's reference files, skills/mybpm-imports/references/
+ *  beside mcp/ in the repository and the plugin, beside server/ in the .mcpb; the table sits in one of them. */
 let CELLS: Record<string, CellRule> | undefined;
 function cells(): Record<string, CellRule> {
   if (CELLS) return CELLS;
-  const tries = [join(HERE, "..", "MYBPM-IMPORTS.md"), join(HERE, "..", "skills", "mybpm-imports", "MYBPM-IMPORTS.md")];
-  const doc = tries.find(existsSync);
-  if (!doc) throw new Error(`MYBPM-IMPORTS.md not found (tried ${tries.join(", ")}) — the cell heights and widths come from its table «Cell of each type» (0.8)`);
-  CELLS = cellTable(readFileSync(doc, "utf8"));
-  if (!Object.keys(CELLS).length) throw new Error(`${doc} holds no table «Cell of each type» in 0.8`);
+  const dir = join(HERE, "..", "skills", "mybpm-imports", "references");
+  if (!existsSync(dir)) throw new Error(`${dir} not found — the cell heights and widths come from the table «Cell of each type» of MYBPM-IMPORTS.md (0.8)`);
+  const doc = readdirSync(dir).filter((n) => n.endsWith(".md")).sort().map((n) => readFileSync(join(dir, n), "utf8")).join("");
+  CELLS = cellTable(doc);
+  if (!Object.keys(CELLS).length) throw new Error(`${dir} holds no table «Cell of each type» (MYBPM-IMPORTS.md 0.8)`);
   return CELLS;
 }
 const HEADING = (t: string) => `<div style="font-size:18px;font-weight:700;color:#1f2d3d;border-bottom:1px solid #d9dee5;padding-bottom:6px">${t}</div>`;

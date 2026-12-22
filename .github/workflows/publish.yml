@@ -1,8 +1,10 @@
 name: Publish
 
 # `mise publish <version> <message>` pushes the release commit to `test`. Here it
-# is tested; only a green run fast-forwards `main` to it and cuts the GitHub
-# release v<version> with the skill zips. A red run leaves `main` untouched.
+# is tested; only a green run merges it into `main`, adds a commit with the root
+# documents glued from the skills' reference files (mise run docs-build; they
+# are never committed on `test`), tags that commit and cuts the GitHub release
+# v<version> with the skill zips. A red run leaves `main` untouched.
 on:
     push:
         branches:
@@ -17,7 +19,7 @@ concurrency:
 
 jobs:
     publish:
-        name: Test, fast-forward main, release
+        name: Test, merge into main with the built documents, release
         runs-on: ubuntu-26.04
         steps:
             # Pushing through the deploy key, not GITHUB_TOKEN: GitHub refuses a
@@ -45,19 +47,31 @@ jobs:
                   fi
 
             - name: Install mise
-              uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+              uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
               with:
-                  version: 2026.12.7
+                  version: 2026.12.15
 
             - name: Test
               run: mise test
 
-            # Fast-forward only: if main moved on its own, the push is rejected
-            # instead of silently dropping those commits.
-            - name: Push main and tag
+            # main = test merged (never a conflict: only main holds the root
+            # documents) + one commit with the documents built from this test
+            # commit. A plain push: if main moved meanwhile it is rejected.
+            - name: Merge into main, build the documents, tag
               run: |
                   git remote set-url origin "git@github.com:${GITHUB_REPOSITORY}.git"
-                  git push origin HEAD:main
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  tested="$(git rev-parse HEAD)"
+                  # mise test built the documents here (ignored on test, tracked on main)
+                  rm -f MYBPM-IMPORTS.md MYBPM-UI-API.md
+                  git fetch origin main
+                  git checkout -B main origin/main
+                  git merge --no-ff --no-edit -m "Merge test ${{ steps.version.outputs.tag }} into main" "$tested"
+                  mise run docs-build
+                  git add -f MYBPM-IMPORTS.md MYBPM-UI-API.md
+                  git diff --cached --quiet || git commit -m "Build MYBPM-IMPORTS.md and MYBPM-UI-API.md for ${{ steps.version.outputs.tag }}"
+                  git push origin main
                   git tag "${{ steps.version.outputs.tag }}"
                   git push origin "${{ steps.version.outputs.tag }}"
 
@@ -68,4 +82,4 @@ jobs:
                   gh release create "${{ steps.version.outputs.tag }}" dist/plugin/*.zip dist/skills/*.zip dist/mcp/*.mcpb \
                     --repo "$GITHUB_REPOSITORY" \
                     --title "MyBPM skills ${{ steps.version.outputs.version }}" \
-                    --notes "Claude Desktop: Customize → Plugins → Add → Add marketplace dmezhnov/MyBPM, then Discover → + on Mybpm (both skills and the stand MCP server; Desktop runs the server itself, the Chat tab gets the tools; to a newer release: Customize → Plugins → Yours → Mybpm → ⋯ → Check for updates, then press the Update button that becomes active, then restart Desktop for the server's tools). mybpm-plugin.zip: the same plugin as a file for Add → Upload plugin (Claude) or Plugins → Add → Upload plugin archive (the ChatGPT desktop app), a fixed version. Claude Code: claude plugin marketplace add dmezhnov/MyBPM, then claude plugin install mybpm@mybpm. Codex: codex plugin marketplace add dmezhnov/MyBPM, then codex plugin add mybpm@mybpm (both skills and the server; to a newer release: codex plugin marketplace upgrade mybpm, then codex plugin add mybpm@mybpm). Skill zips: one skill each with its platform document, for Customize → Skills (Claude) or Plugins → Skills (ChatGPT, also on the web). mybpm-stand.mcpb: the stand MCP server alone, a fallback without the plugin (open the file, Install); for any other MCP client (ChatGPT through Secure MCP Tunnel, Cursor, VS Code …) unzip it and register `node <folder>/server/mybpm-stand.cjs` as a stdio server (MYBPM-UI-API.md §0U.8). Stand accounts are added on the server's own page, tool stand_accounts."
+                    --notes "Claude Desktop: Customize → Plugins → Add → Add marketplace dmezhnov/MyBPM, then Discover → + on Mybpm (both skills and the stand MCP server; Desktop runs the server itself, the Chat tab gets the tools; to a newer release: Customize → Plugins → Yours → Mybpm → ⋯ → Check for updates, then press the Update button that becomes active, then restart Desktop for the server's tools). mybpm-plugin.zip: the same plugin as a file for Add → Upload plugin (Claude) or Plugins → Add → Upload plugin archive (the ChatGPT desktop app), a fixed version. Claude Code: claude plugin marketplace add dmezhnov/MyBPM, then claude plugin install mybpm@mybpm. Codex: codex plugin marketplace add dmezhnov/MyBPM, then codex plugin add mybpm@mybpm (both skills and the server; to a newer release: codex plugin marketplace upgrade mybpm, then codex plugin add mybpm@mybpm). Skill zips: one skill each with its reference files, for Customize → Skills (Claude) or Plugins → Skills (ChatGPT, also on the web). mybpm-stand.mcpb: the stand MCP server alone, a fallback without the plugin (open the file, Install); for any other MCP client (ChatGPT through Secure MCP Tunnel, Cursor, VS Code …) unzip it and register `node <folder>/server/mybpm-stand.cjs` as a stdio server (MYBPM-UI-API.md §0U.8). Stand accounts are added on the server's own page, tool stand_accounts."

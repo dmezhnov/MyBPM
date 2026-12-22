@@ -16,7 +16,7 @@
       "cwd": "."
     }
   },
-  "version": "1.5.87",
+  "version": "1.5.88",
   "interface": {
     "logo": "./assets/icon.png",
     "composerIcon": "./assets/icon.png"

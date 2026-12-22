@@ -8,7 +8,8 @@
  *   bun ~/programming/MyBPM/tools/conform-cookbook-stand.bun.ts
  */
 
-const doc = await Bun.file(`${import.meta.dir}/../MYBPM-UI-API.md`).text();
+import { docText } from "./docs.ts";
+const doc = await docText("MYBPM-UI-API.md");
 // §0U only
 const sec = doc.slice(doc.indexOf("## 0U. COOKBOOK"), doc.indexOf("## 1. Request conventions"));
 

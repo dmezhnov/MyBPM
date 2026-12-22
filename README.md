@@ -2,10 +2,10 @@
 
 Knowledge and tools for an AI assistant working with the MyBPM low-code platform.
 
-- **mybpm-imports** (skill + `MYBPM-IMPORTS.md`): build what you feed a stand - a structure archive
+- **mybpm-imports** (skill; its reference files glued = `MYBPM-IMPORTS.md`): build what you feed a stand - a structure archive
   `.mybpm.zip` (business objects, fields, layout, dictionaries, processes, rights, menu, kanban), a Block IDE
   script, an xlsx of records - and check an archive with the form lint.
-- **mybpm-stand** (skill + `MYBPM-UI-API.md`): drive a running stand through its `/web/v2` API and UI.
+- **mybpm-stand** (skill; its reference files glued = `MYBPM-UI-API.md`): drive a running stand through its `/web/v2` API and UI.
 - **mybpm-stand MCP server** (`mcp/mybpm-stand.cjs`, Node >= 18 or Bun): the stand recipes as tools - import,
   export, constructor, rights, menu, records, xlsx, scripts, processes, the bell. Stand accounts are added on the
   server's own local page; passwords never pass through the chat.
@@ -13,7 +13,7 @@ Knowledge and tools for an AI assistant working with the MyBPM low-code platform
 ## Install
 
 Every release carries `mybpm-plugin.zip` (the whole plugin), `mybpm-imports.zip` and `mybpm-stand.zip` (one skill
-each with its document) and `mybpm-stand.mcpb` (the server alone).
+each with its reference files) and `mybpm-stand.mcpb` (the server alone).
 
 - **Claude Code:** `claude plugin marketplace add dmezhnov/MyBPM`, `claude plugin install mybpm@mybpm`, restart.
 - **Claude Desktop:** Customize → Plugins → «+ Add» → Add marketplace `dmezhnov/MyBPM`, then Discover → «+» on
@@ -34,7 +34,9 @@ issues (tool `platform_report` prefills the form). Issues are about this plugin,
 
 ## Development
 
-`mise test` runs every check CI runs (skill anchors, the generated lint and its Python port, the MCP server against
+The documentation is written in `skills/<skill>/references/*.md`; `mise run docs-build` glues each skill's files
+into `MYBPM-IMPORTS.md` / `MYBPM-UI-API.md` at the root (not committed on `test`; CI commits them to `main`). Work
+on branch `test`. `mise test` runs every check CI runs (skill anchors and reference files, the generated lint and its Python port, the MCP server against
 a mock stand, the plugin zip). `mise run plugin-zip`, `mise run skills-zip` and `mise run mcp-pack` build the release
 files into `dist/`.
 
@@ -42,7 +44,8 @@ files into `dist/`.
 
 Changes reach `main` only through `mise publish <version> "<message>"`: it runs `mise test`, writes the version into
 `.claude-plugin/plugin.json`, commits and pushes to `test`; `.github/workflows/publish.yml` reruns the tests there
-and, when green, fast-forwards `main`, tags `v<version>` and creates the release with the files above.
+and, when green, merges `test` into `main`, adds a commit with the built root documents, tags it `v<version>` and
+creates the release with the files above.
 
 ## License
 

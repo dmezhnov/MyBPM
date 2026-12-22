@@ -20,6 +20,7 @@
  */
 import { $ } from "bun";
 import { unzip } from "./zip.ts";
+import { docText } from "./docs.ts";
 
 const ROOT = import.meta.dir + "/..";
 const OUT = `${ROOT}/dist/lint-parity`;
@@ -30,8 +31,10 @@ const corpus = arg("--corpus");
 const python = arg("--python") ?? "python3";
 if (!Bun.which(python)) { console.error(`lint-parity: no ${python} on PATH`); process.exit(2); }
 
-const docPath = `${ROOT}/MYBPM-IMPORTS.md`;
-const doc = await Bun.file(docPath).text();
+// the glued document, written out for the Python runner, which takes a file
+const doc = await docText("MYBPM-IMPORTS.md");
+const docPath = `${ROOT}/dist/lint-parity-doc/MYBPM-IMPORTS.md`; // outside OUT, which is wiped below
+await Bun.write(docPath, doc);
 const block = doc.match(/```js\n(function lintArchive[\s\S]*?\n)```/)?.[1];
 if (!block) { console.error("MYBPM-IMPORTS.md 0.10: no lintArchive block"); process.exit(2); }
 const lintArchive = new Function(`${block}\nreturn lintArchive;`)() as (jsonl: string, doc: string, meta?: string, source?: string) => string;

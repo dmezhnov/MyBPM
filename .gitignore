@@ -6,3 +6,7 @@
 
 # Сборка skills для claude.ai: mise run skills-zip
 /dist/
+
+# built by mise run docs-build from skills/*/references/; committed to main by CI only
+/MYBPM-IMPORTS.md
+/MYBPM-UI-API.md
