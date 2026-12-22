@@ -4910,7 +4910,7 @@ An export of one company imported into another applies cleanly and still loses t
 #### After the import — the stand-side calls `[C]`
 
 These settings do not travel (or travel only one way) and are set on the stand after the import — the calls
-are in `MYBPM-UI-API.md`: a code for a code-less BO group or undoing a group rename (§5 «Verifying an import
+are in `MYBPM-UI-API.md`: a code for a code-less BO group or undoing a group rename (`MYBPM-UI-API.md` §5 «Verifying an import
 through the API»); a code for a `TAB_GROUP` or any field (`save-business-field-code`, §5i «Tabs»); a lock on
 a system field (§5i «System fields»); a SIGNATURE's phone and mass print form (§5i «The SIGNATURE widget»);
 deleting a stray print-form copy (§5i «Print forms»); removing a card tab — `boTabs` only adds (§5k);

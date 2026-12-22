@@ -3050,7 +3050,7 @@ A configured process (Enter → Form «Заявка» → Script → Switch on �
   `[C]`: analysis clean, apply fine, `validate-def []`; on the first record `load-process-steps`
   shows that figure `FAILED` with «Скрипт не определен» (`script.not.found`, `NoScriptWithId`) and the process
   stops — it does not «run empty». Every Script / Switch needs its def line, even with no acts
-  (the form lint of `MYBPM-IMPORTS.md` 0.10 reports it; format in §5c there).
+  (the form lint of `MYBPM-IMPORTS.md` 0.10 reports it; format in `MYBPM-IMPORTS.md` §5c).
 - **`PROCESS_STATUS` without a default blocks every record** `[C]`. The
   field is `isRequired`; the constructor defaults it to the «Статус процесса» row `CREATED`. Imported
   without a default, `validate-apply-remove-draft` on a new process record answers **200** with the form
