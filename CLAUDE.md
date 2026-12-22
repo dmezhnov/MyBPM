@@ -36,7 +36,10 @@ glued in name order = `MYBPM-IMPORTS.md`, `skills/mybpm-stand/references/*.md` =
 reference files, never the root documents: `mise run docs-build` builds them, they are not committed on `test`, and CI
 commits them to `main` after a green run. A file stays under 95k chars (~25k tokens; `mise run skills-check` fails
 over it): a part that grows past it is split at a `### ` heading into a new file whose name keeps the order
-(`NN-<section>-<slug>.md`; `05a-…` sorts between `05-…` and `06-…`). Tools read a document through
+(`NN-<section>-<slug>.md`; `05a-…` sorts between `05-…` and `06-…`). **The links at the top of a
+reference file are generated** (`mise run skills-gen`, from the «§5h», «0.10», «R3» its text names) and are not part of the
+document: never edit them, write the section in the text. A number may exist in both documents, so a section of the other
+one is written right after its name: «`MYBPM-UI-API.md` §5». Tools read a document through
 `docText()` of `tools/docs.ts`, never the root file.
 
 `tools/` holds the generators, validators and API clients used to confirm those facts; each file says at
