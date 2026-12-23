@@ -49,14 +49,14 @@ and the links at the top of each file open the files that hold the sections it n
 <!-- /references -->
 
 **Nothing in this skill has to run for you to do the task.** The archive, the script JSON and the xlsx are
-text and zip you write yourself; `scripts/lint-archive.js` (or its Python twin `scripts/lint_archive.py`) only
-speeds up one check. Your chat cannot run either (no code execution, or neither JavaScript nor Python) → still
+text and zip you write yourself; `scripts/lint-archive.js` and `scripts/lint-script.js` (or their Python twins `scripts/lint_archive.py`,
+`scripts/lint_script.py`) only speed up one check each. Your chat cannot run them (no code execution, or neither JavaScript nor Python) → still
 build the file: port the lint to the language you have, or report «form lint: NOT RUN» with the reason, and
 hand the file over. Never answer with a description to rebuild by hand in the constructor instead of the file.
 
 ## Is this copy the latest? — once per conversation, first
 
-This copy of the skill is version **1.5.90**. Before the first answer of a conversation:
+This copy of the skill is version **1.5.91**. Before the first answer of a conversation:
 
 - the `mybpm-stand` MCP tools connected → nothing to fetch: the server compares itself with the latest
   release, and its first answer (and every `stand_list`) carries a «NOTE for the assistant» when a newer one is
@@ -114,7 +114,8 @@ the cookbook sends you there or the case is exotic.
 2. **Status markers matter.** `[C]` is confirmed on a stand, `[I]` inferred, `[U]` unverified — do not
    build on `[U]` without telling the user.
 3. **Run the cookbook's self-check before you hand anything over**: `### 0.10`, `### 0S.11`, `### 0X.5`.
-   For an archive, the form lint of 0.10 ships ready to run with this skill — see «The form lint» below.
+   For an archive, the form lint of 0.10 ships ready to run with this skill — see «The form lint» below;
+   for a Block IDE script, the script lint — see «The script lint».
    Each self-check ends with **«Does it do the user's job? — the last check»**: lint and tests prove the file
    is well-formed, not that it solves the user's task. Check that it does — it works as asked, it is
    convenient, it looks right to the people who will use it — choosing how to check yourself, with whatever
@@ -141,6 +142,19 @@ fix every defect line and rerun, answer every `REMINDER` by name, and still walk
 Neither Node, Bun nor Python in your sandbox → «How to run it» in `### 0.10` (any JavaScript engine, or a port to the
 language you build in); you cannot run code at all → walk 0.10 by hand and report the lint as
 NOT RUN. Either way the archive is still built and handed over (`### 0.11 Building the zip`).
+
+## The script lint (ships with this skill)
+
+`scripts/lint-script.js` checks a finished Block IDE script (the clipboard JSON of `### 0S.3`) against the rules of 0S a program can
+see: the envelope, ids, dangling or reused expressions, reachability, scope, enum values, `actId`s, runtime traps, house style:
+
+    node scripts/lint-script.js <script.json> [--spec <spec.json>]        # or: bun …, or: python3 scripts/lint_script.py …
+
+It prints `FATAL` / `ERROR` / `WARN [section] …` lines or `script lint: OK` and exits 1 while a FATAL or ERROR is left. Fix those and
+rerun; fix a WARN or say in the report why it stays. `--spec` (optional) is what the task gave, so ids and codes from outside are checked
+too: `{"kind": "method" | "hook" | "process", "params": {"<param id>": "Text" | "Number" | "Bool" | "Bo"}, "fields": {"<field code>":
+"Text"}, "arrows": ["<arrow id>"], "callees": {"<method>": ["<param id>"]}}`. A clean lint is not the whole check: walk `### 0S.11`, its
+last item above all. You cannot run code → walk 0S.11 by hand and report the script lint as NOT RUN; the script is still handed over.
 
 ## Handing an archive to the stand MCP
 

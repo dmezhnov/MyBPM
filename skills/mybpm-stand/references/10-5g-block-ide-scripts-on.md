@@ -513,6 +513,9 @@ bare, header before logic, a field path used more than once is a variable, a val
 field was written unless the old value is meant, no random suffix or technical code in a name, a long condition has a name, no copied block, a module's `ЕСЛИ` holds only `|…|` with no other branch, no `ЭТА ИНСТАНЦИЯ` inside a
 module, every copy of a module byte-identical.
 
+Both self-checks can be sped up, not replaced: `script_write` of the stand MCP answers what it finds in `warnings`, and the skill
+mybpm-imports ships them as `scripts/lint-script.js` / `scripts/lint_script.py`, run on the clipboard form of the def.
+
 #### What the built-in operations do at run time (same as `MYBPM-IMPORTS.md` §15)
 
 - **Numbers are Java `BigDecimal`** `[C]`: `Eq` = `equals` (scale-sensitive: `2.0 = 2`, `4/2 = 2`, `1+1.0 = 2`

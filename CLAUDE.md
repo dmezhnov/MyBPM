@@ -61,6 +61,11 @@ but no JavaScript. **After any change of `lintArchive` port it into `lint_archiv
 JS behaviour that differs between engines (a sort whose comparator may return NaN) is made deterministic in
 the document first, then ported.
 
+The script lint (rules of `MYBPM-IMPORTS.md` 0S for a Block IDE script) has ONE source, `tools/lint-script.js`: `mise run skills-gen`
+builds `scripts/lint-script.js` of the skill from it, `tools/validate-script.bun.ts` and the MCP (`script_write` warnings) import it,
+`scripts/lint_script.py` is its HAND port. **After any change of it port it into `lint_script.py`, run `mise run lint-script-parity` and set
+the `# lintScript sha256:` marker to the hash `mise run test-lint-script` prints**; then `mise run mcp-build`. A rule changed in the text of 0S is changed there too.
+
 **Releases go through `mise publish <version> "<message>"`, never a direct push to `main`**: it runs
 `mise test`, writes the version into `.claude-plugin/plugin.json`, commits everything and pushes to
 `test`; `.github/workflows/publish.yml` reruns `mise test` there and, only if green, merges `test` into

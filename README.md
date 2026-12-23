@@ -4,7 +4,7 @@ Knowledge and tools for an AI assistant working with the MyBPM low-code platform
 
 - **mybpm-imports** (skill; its reference files glued = `MYBPM-IMPORTS.md`): build what you feed a stand - a structure archive
   `.mybpm.zip` (business objects, fields, layout, dictionaries, processes, rights, menu, kanban), a Block IDE
-  script, an xlsx of records - and check an archive with the form lint.
+  script, an xlsx of records - and check an archive with the form lint, a script with the script lint.
 - **mybpm-stand** (skill; its reference files glued = `MYBPM-UI-API.md`): drive a running stand through its `/web/v2` API and UI.
 - **mybpm-stand MCP server** (`mcp/mybpm-stand.cjs`, Node >= 18 or Bun): the stand recipes as tools - import,
   export, constructor, rights, menu, records, xlsx, scripts, processes, the bell. Stand accounts are added on the
@@ -36,7 +36,7 @@ issues (tool `platform_report` prefills the form). Issues are about this plugin,
 
 The documentation is written in `skills/<skill>/references/*.md`; `mise run docs-build` glues each skill's files
 into `MYBPM-IMPORTS.md` / `MYBPM-UI-API.md` at the root (not committed on `test`; CI commits them to `main`). Work
-on branch `test`. `mise test` runs every check CI runs (skill anchors and reference files, the generated lint and its Python port, the MCP server against
+on branch `test`. `mise test` runs every check CI runs (skill anchors and reference files, the generated lints and their Python ports, the MCP server against
 a mock stand, the plugin zip). `mise run plugin-zip`, `mise run skills-zip` and `mise run mcp-pack` build the release
 files into `dist/`.
 
