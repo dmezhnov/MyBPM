@@ -1389,7 +1389,8 @@ do is plain HTTP by §0U.4.
   local or global method, a process figure) in one `apply-update-cmd` after a guard that refuses what would brick
   the module (trap 49: an unknown type, a dangling or reused id, a method without its hat); a def that does not
   translate is put back by its own backward command (never the server `undo`) unless `keep`; `dryRun` only
-  checks. `scripts_wire` wires hooks, field scripts and local / global methods and returns their ids; it waits out
+  checks. Its `warnings` name the house-style and runtime rules of `MYBPM-IMPORTS.md` §0S the new body breaks: they refuse
+  nothing — fix them, or say why they stay; what the script had before is only counted. `scripts_wire` wires hooks, field scripts and local / global methods and returns their ids; it waits out
   a blind first version (trap 68), unwires a field by leaving it out, and «unwires» a hook by the body «entry →
   exit» (trap 68b); a removed local method is removed from every version (trap 68a). `script_version`: list, work,
   test, copy, remove (not the work / test one), comment.
@@ -1462,7 +1463,7 @@ do is plain HTTP by §0U.4.
 | `xlsx_import` ✎ | `path` or `rows` → the act (counts, failing rows, warnings); with `importId` + `confirm` the apply, `cancel` drops it | R7 steps 2–5 |
 | `xlsx_export` | the records to an xlsx on the user's disk, read back by field code | R7 step 6 |
 | `scripts_read` | a BO's script versions, the wiring (hooks, field scripts by code, local methods), translate per script, defs; or the global methods | §5g «Reading a BO's scripts headlessly» |
-| `script_write` ✎ | ONE script body after a guard, one `apply-update-cmd`, translate, put back if it fails | §5g writing, trap 49 |
+| `script_write` ✎ | ONE script body after a guard, one `apply-update-cmd`, translate, put back if it fails; style and runtime warnings | §5g writing, trap 49 |
 | `scripts_wire` ✎ | wire / unwire hooks and field scripts, create / remove local and global methods | §5g «Wiring scripts onto a BO headlessly», traps 68/68a/68b |
 | `script_version` ✎ | a BO's script versions: list, work, test, copy, remove, comment | §5g, `bo-scripts-editor` |
 | `process_read` | a process: versions, figures and arrows in walk order, validate, exits, translate, run ways | §5f |
@@ -4030,6 +4031,9 @@ Self-check, before the script is written to the stand: every name decorated, `#�
 bare, header before logic, a field path used more than once is a variable, a value variable is not read after its
 field was written unless the old value is meant, no random suffix or technical code in a name, a long condition has a name, no copied block, a module's `ЕСЛИ` holds only `|…|` with no other branch, no `ЭТА ИНСТАНЦИЯ` inside a
 module, every copy of a module byte-identical.
+
+Both self-checks can be sped up, not replaced: `script_write` of the stand MCP answers what it finds in `warnings`, and the skill
+mybpm-imports ships them as `scripts/lint-script.js` / `scripts/lint_script.py`, run on the clipboard form of the def.
 
 #### What the built-in operations do at run time (same as `MYBPM-IMPORTS.md` §15)
 

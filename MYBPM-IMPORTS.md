@@ -5578,8 +5578,9 @@ Run all of it — the IDE will not tell you about any of these:
 5. **Unique names**: no `varName` / `elementVarName` declared again where a variable of that name is
    still in scope (rule 7).
 6. **Ids are 16 characters** — `branches` and `more` keys too.
-7. Rules 1–6 are mechanical — encode them once in a checker of your own and run it on every file
-   before you deliver it (§14 «Tooling that already exists» lists the checkers already written for one project; ask the user
+7. Rules 1–6, 9 and most of 8 are mechanical. The skill ships them as a ready checker, `scripts/lint-script.js` (Node or Bun) and
+   `scripts/lint_script.py` (Python): fix every FATAL and ERROR line, fix a WARN or say in the report why it stays. Neither is
+   needed: without them, encode the rules once in a checker of your own, or walk them by hand (§14 «Tooling that already exists» lists the checkers already written for one project; ask the user
    whether that project's folder is at hand before writing a new one).
 8. **House style** (0S.2a): every name carries its decoration, `#…#` is all lower case, an inner twin of an
    outer variable ends in `*`, a boolean ends in `?`, counters are bare, the header precedes the logic,
