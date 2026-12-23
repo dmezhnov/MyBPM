@@ -3787,7 +3787,7 @@ parent's `downBlockId`.
   **collection** (a link-many field through `#Значение`) → a foreach. The element of a foreach over a `Текст[]`
   PARAMETER is untyped `Object` — wrap it once, `Пусть #t# = '' ⊕ #el#`; a `Bo[]` element reads fields as is.
 - `BlockExit`: `FROM_METHOD` = «Выйти из метода» and **carries the return value**; `FROM_CIRCLE` = break,
-  `FROM_CIRCLE_ITER` = continue; `FROM_METHOD_BY_ARROW` leaves a process Switch by one of ITS arrows. An exit
+  `FROM_CIRCLE_ITER` = continue (from inside an `ЕСЛИ` of the loop body, counted or over records `[C]`); `FROM_METHOD_BY_ARROW` leaves a process Switch by one of ITS arrows. An exit
   never has `downBlockId`. **A hook (Открытие / Сохранение / Создание / Закрытие / Изменение поля) and a
   process Script figure = `BlockFixEntryPoint` → body → `{"exitType":"FROM_METHOD","type":"BlockExit"}`**; a
   process Switch ends EVERY path in `FROM_METHOD_BY_ARROW` and has no plain exit (§5f). Keep ONE `FROM_METHOD`
@@ -3962,9 +3962,11 @@ user follows — apply it when writing, and do NOT flag it as a defect when read
 - **Templates**: a name may embed another's — `#пароход ${#имя парохода#}#` («the пароход whose name is in
   `#имя парохода#`»); the `${…}` stays in `varName` literally, nothing substitutes it.
 
-**Layout — declarations first.** A script (and every module) opens with a header of `Пусть` blocks; below it
-only assignment and logic (loop elements are declared by their loop). A header line declares empty or
-initialises at once:
+**Layout — declarations first.** A script (and every module) opens with a header of `Пусть` blocks for
+everything it reuses; the logic comes after it. Below the header a `Пусть` is only for what depends on a loop
+element, belongs to one branch or must be computed after an assignment («Readability» below); loop elements are
+declared by their loop. A header line declares the variable empty or initialises it at once when its value is
+already known:
 
 | kind | empty declaration | IDE shows |
 |---|---|---|
@@ -3973,6 +3975,46 @@ initialises at once:
 | boolean | `Пусть #найдено?# = <пусто>` — a `Bool` CONST without `value` | `<пусто>` |
 | record | `Пусть #шаг# = %Шаг модели%.<пусто>` — a `BoiRefCode` CONST with `boCode`, without `boiId` | `БО/<name>.<пусто>` |
 | field reference | none — initialise: `Пусть ~Статус~ = #заявка#.Статус` | |
+
+**Readability — clean code.** A person will read and change the script after you; working is not enough.
+
+- **Reuse through a variable, declared early.** A field path used more than once gets one `Пусть`, as near the
+  top as its record is known, and every later use takes the variable, not the path again. **Hold the field
+  reference `~Статус~`, not its value**: a reference is live — `~Статус~.#Значение` reads what the field holds
+  now, and assigning to it writes the field — while `#статус#` = `….#Значение` keeps the value of the moment it
+  was declared `[C]`. A value variable is right when nothing writes the field between its uses, or when the old
+  value is what you need.
+- **What comes from a loop is declared in the loop**, near the start of its body; such a `Пусть` starts afresh on
+  every pass `[C]`, so a total is declared above the loop. A `Пусть` inside an `ЕСЛИ` is fine when only that
+  branch needs it. Do not scatter declarations through the logic.
+- **Names say what the thing is in the business**: `#руководитель юристов#`, not `#рук x1y2#`. No random
+  suffixes, no technical codes, no unclear abbreviations.
+- **A long condition becomes a boolean variable** with a telling name: `Пусть #можно редактировать?# = …`, then
+  `ЕСЛИ #можно редактировать?#`. It is computed once, where it is declared `[C]`: put it right before its `ЕСЛИ`,
+  after the assignments it depends on and inside the checks that make it safe to compute. No second variable that
+  only negates the first — write `НЕ`.
+- **No copied logic**: the same block for several values is one loop or one module (below).
+- **No magic numbers**: `#количество# > 0`, not `#количество# > 0,5`; an unobvious number gets a named variable.
+- **Cut the special case first**: `Продолжить цикл` at the top of the body instead of wrapping all of it in `ЕСЛИ`.
+
+```text
+Bad
+ЦИКЛ #зап x1y2# : ЭТОТ ПРОЦЕСС.Запросы на покупку.#Значение
+    ЕСЛИ #зап x1y2#.Регистрационный №.#Значение.#Пусто? И #зап x1y2#.Количество.#Значение > 0,5 И НЕ #зап x1y2#.Отменен?.#Значение
+        #зап x1y2#.Регистрационный №.#Значение = #ном#
+
+Good
+Пусть ~Запросы~ = ЭТОТ ПРОЦЕСС.Запросы на покупку
+ЦИКЛ #запрос# : ~Запросы~.#Значение
+    Пусть ~Регистрационный №~ = #запрос#.Регистрационный №      ← depends on the loop, so it lives in it
+    Пусть #есть номер?# = НЕ ~Регистрационный №~.#Значение.#Пусто?
+    Пусть #есть что покупать?# = #запрос#.Количество.#Значение > 0 И НЕ #запрос#.Отменен?.#Значение
+    ЕСЛИ #есть номер?# ИЛИ НЕ #есть что покупать?#
+        Продолжить цикл: #запрос#
+    ~Регистрационный №~.#Значение = #следующий номер#           ← written through the reference
+```
+
+How `#следующий номер#` is computed is left out.
 
 **Modules.** A module is a **boolean variable** `|Имя|`, unique within the Company, used **only** as the sole
 condition of an `ЕСЛИ` with **no `ИНАЧЕ ЕСЛИ` and no `ИНАЧЕ`**: header `Пусть |Проверка ИНН| = Да` (Да / Нет /
@@ -3984,8 +4026,9 @@ condition of an `ЕСЛИ` with **no `ИНАЧЕ ЕСЛИ` and no `ИНАЧЕ`**
 - Modules nest, and one module may be used more than once — two copies in two `ЕСЛИ` bodies do not clash
   (names are unique per scope). **Compose anything but a trivial script out of modules.**
 
-Self-check: every name decorated, `#…#` all lower case, inner twin ends in `*`, booleans end in `?`, counters
-bare, header before logic, a module's `ЕСЛИ` holds only `|…|` with no other branch, no `ЭТА ИНСТАНЦИЯ` inside a
+Self-check, before the script is written to the stand: every name decorated, `#…#` all lower case, inner twin ends in `*`, booleans end in `?`, counters
+bare, header before logic, a field path used more than once is a variable, a value variable is not read after its
+field was written unless the old value is meant, no random suffix or technical code in a name, a long condition has a name, no copied block, a module's `ЕСЛИ` holds only `|…|` with no other branch, no `ЭТА ИНСТАНЦИЯ` inside a
 module, every copy of a module byte-identical.
 
 #### What the built-in operations do at run time (same as `MYBPM-IMPORTS.md` §15)
