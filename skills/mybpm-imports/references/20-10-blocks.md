@@ -42,7 +42,7 @@ Sequencing: blocks chain through `downBlockId` (the tail has none); appending = 
   - `FROM_METHOD` — «Выйти из метода: <значение>», **carries the return value**; a body without it returns
     nothing. An early `FROM_METHOD` inside an IF branch works — the blocks after the IF did not run `[C]` (§15).
   - `FROM_CIRCLE` = break, works from inside a branch of the loop it targets `[C]`;
-    `FROM_CIRCLE_ITER` = continue (targeting a non-innermost loop was never used `[U]`).
+    `FROM_CIRCLE_ITER` = continue, works from inside a branch of its loop `[C]` (targeting a non-innermost loop was never used `[U]`).
   - `FROM_METHOD_BY_ARROW` + `targetArrowId` — leaves a **process** script by a named arrow (§16).
 - `F-CI` (create instance) creates the instance immediately; one never `ADD`ed to a list may stay an
   orphan `[I]`.
