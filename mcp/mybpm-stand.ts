@@ -36,6 +36,7 @@ import { createInterface } from "node:readline";
 import { inflateRawSync } from "node:zlib";
 import { unzip, zip } from "../tools/zip.ts";
 import { cellOf as cellRuleOf, cellTable, loneColsOf, maxColsOf, minColsOf, rowsOf, type CellRule } from "../tools/cell-table.ts";
+import { lintScript } from "../tools/lint-script.js";
 import ICONS from "../tools/menu-icons.json";
 import { PAGE_HTML } from "./accounts-page.ts";
 
@@ -1778,6 +1779,30 @@ function scriptProblems(def: any): { errors: string[]; warnings: string[] } {
   return { errors, warnings };
 }
 
+// The script lint's rules a def that passed scriptProblems() can still break: house style (0S.2a), how a script ends and
+// branches (0S.5), field access (0S.7), runtime semantics (0S.9). Its other rules are about the clipboard file or are
+// refused / warned about by scriptProblems() itself, which also takes the old panel's types.
+const STYLE_RULES = new Set(["0S.2a", "0S.5", "0S.7", "0S.9/1", "0S.9/2", "0S.9/3", "0S.9/5", "0S.9/7", "0S.9/8"]);
+const STYLE_MAX = 20;
+
+/** The script lint of MYBPM-IMPORTS.md §0S (tools/lint-script.js) on a def: `[rule] message` lines, never a refusal. */
+function styleLines(def: any, kind: "hook" | "method" | "process"): string[] {
+  const root = Object.entries<any>(def?.blocks ?? {}).find(([, b]) => b?.type === "BlockFixMethod" || b?.type === "BlockFixEntryPoint")?.[0];
+  if (!root) return [];
+  const file = { copiedType: "SCRIPT_BLOCKS", mouseX: 0, mouseY: 0, startBlockIds: [root], blocks: def.blocks, expressions: def.expressions ?? {} };
+  return lintScript(JSON.stringify(file), undefined, { kind }).findings.filter((f) => f.sev !== "FATAL" && STYLE_RULES.has(f.rule)).map((f) => `[${f.rule}] ${f.msg}`);
+}
+
+/** What the new def adds to the lint lines; those the old def already had are only counted. */
+function styleWarnings(def: any, old: any, figure: boolean): string[] {
+  const blocks = Object.values<any>(def.blocks);
+  const kind = blocks.some((b) => b?.type === "BlockFixMethod") ? "method"
+    : figure || blocks.some((b) => b?.exitType === "FROM_METHOD_BY_ARROW") ? "process" : "hook";
+  const had = new Set(styleLines(old, kind)), all = styleLines(def, kind), fresh = all.filter((l) => !had.has(l)), kept = all.length - fresh.length;
+  return [...fresh.slice(0, STYLE_MAX), ...(fresh.length > STYLE_MAX ? [`… and ${fresh.length - STYLE_MAX} more script lint lines`] : []),
+    ...(kept ? [`${kept} script lint line${kept > 1 ? "s" : ""} the script already had before this write (not listed)`] : [])];
+}
+
 /** One patch command whose `backward` puts back what `def` holds now (never the server undo — it can wipe an imported def). */
 function patchCmd(name: string, def: any, entries: [string, unknown][]) {
   const at = (p: string) => p.split(".").reduce((o, k) => (o == null ? undefined : o[k]), def);
@@ -1795,7 +1820,7 @@ async function translate(s: Stand, scriptModuleId: string, scriptId: string) {
 
 /** Replace a script's def in ONE apply-update-cmd (old ids not in the new def are unset), translate, and put the old
  *  def back when it does not translate (unless keep). A method keeps its BlockFixMethod hat. */
-async function writeScript(s: Stand, scriptModuleId: string, scriptId: string, def: any, o: { keep?: boolean; dryRun?: boolean } = {}) {
+async function writeScript(s: Stand, scriptModuleId: string, scriptId: string, def: any, o: { keep?: boolean; dryRun?: boolean; figure?: boolean } = {}) {
   if (def?.copied) def = def.copied; // the clipboard JSON of §0S.3
   def = { blocks: def?.blocks ?? {}, expressions: def?.expressions ?? {} };
   const old = (await s.call(SC_ + "load-script-def", { scriptModuleId, scriptId })) ?? {};
@@ -1803,6 +1828,7 @@ async function writeScript(s: Stand, scriptModuleId: string, scriptId: string, d
   const p = scriptProblems(def);
   if (hat && def.blocks[hat[0]]?.type !== "BlockFixMethod")
     p.errors.push(`a method: keep its hat blocks.${hat[0]} (BlockFixMethod «${hat[1].methodName}», its params and returnType) — scripts_read defs:true shows it`);
+  if (!p.errors.length) p.warnings.push(...styleWarnings(def, old, !!o.figure));
   if (p.errors.length || o.dryRun) return clean({ written: false, ...p,
     why: p.errors.length ? "refused before writing: a def like this bricks or breaks the module (trap 49)" : "dryRun: the def passes the check, nothing written" });
   const entries: [string, unknown][] = [];
@@ -3261,7 +3287,7 @@ const tools: Tool[] = [
         methodsScriptId: w.methodsScriptId, scripts: await Promise.all(scripts),
         runs: "a TEST version runs only on test (DEV) records; ordinary records run the work version (none → nothing runs)" });
     } },
-  { name: "script_write", write: true, description: "Write the body of ONE script — a hook, a field script, a local or global method, a process Script / Switch figure — from a def {blocks, expressions} in the editor's shape (`type`, not the archive's `@class`; MYBPM-IMPORTS.md §0S, §12, §12a; the clipboard JSON of §0S.3 is taken too). Before writing, the def is checked against what bricks a module for good (trap 49: enum values off the table, ids not 16 characters, dangling or reused expressions, wrong object shapes, not exactly one hat) — any problem refuses the write. A method keeps its BlockFixMethod hat (scripts_read defs:true shows it). Then ONE apply-update-cmd replaces the whole def, translate-script checks it, and a def that does not translate is replaced by the old one again (keep:true stores it anyway). dryRun:true = only the check. Ask the user first.",
+  { name: "script_write", write: true, description: "Write the body of ONE script — a hook, a field script, a local or global method, a process Script / Switch figure — from a def {blocks, expressions} in the editor's shape (`type`, not the archive's `@class`; MYBPM-IMPORTS.md §0S, §12, §12a; the clipboard JSON of §0S.3 is taken too). Before writing, the def is checked against what bricks a module for good (trap 49: enum values off the table, ids not 16 characters, dangling or reused expressions, wrong object shapes, not exactly one hat) — any problem refuses the write. A method keeps its BlockFixMethod hat (scripts_read defs:true shows it). Then ONE apply-update-cmd replaces the whole def, translate-script checks it, and a def that does not translate is replaced by the old one again (keep:true stores it anyway). `warnings` also carries what the script lint of §0S finds in the new def — house style (0S.2a: a path written twice, undecorated names, late header, copied bodies) and runtime traps (0S.5, 0S.7, 0S.9) — each with its section: they never refuse the write; fix them or say why not; lines the script had before are only counted. dryRun:true = only the checks. Ask the user first.",
     props: { scriptModuleId: { type: "string" }, scriptId: { type: "string" },
       boId: { type: "string" }, code: { type: "string", description: "The BO code instead of boId" },
       hook: { type: "string", enum: Object.keys(HOOKS) }, field: { type: "string", description: "A field script: the field's code / label" },
@@ -3273,7 +3299,7 @@ const tools: Tool[] = [
     required: ["def"],
     run: async (a) => {
       const s = stand(a), t = await scriptTarget(s, a);
-      return { ...t, ...(await writeScript(s, t.scriptModuleId, t.scriptId, a.def, { keep: a.keep, dryRun: a.dryRun })) };
+      return { ...t, ...(await writeScript(s, t.scriptModuleId, t.scriptId, a.def, { keep: a.keep, dryRun: a.dryRun, figure: !!a.figure })) };
     } },
   { name: "scripts_wire", write: true, description: "Wire scripts onto a BO (§5g «Wiring scripts onto a BO headlessly»): hooks (onOpen, afterSave, onClose, onCreate) and field scripts (by field code) get a script id each — an existing one is kept — then save-bo-scripts stores the whole wiring; unwire: a field script leaves the wiring; a hook stays wired (the stand keeps a hook id — the IDE itself keeps all four) and its body is cleared, so it runs nothing. methods create local methods; removeMethods deletes them from this version — a local method belongs to every script version, so it comes back unless allVersions:true (UI-API trap 68a). Default the TEST version: it runs only on test records — script_version work publishes it. global:true → methods / removeMethods act on the company-global methods (no BO). Bodies: script_write. Ask the user first.",
     props: { boId: { type: "string" }, code: { type: "string", description: "The BO code instead of boId" },
