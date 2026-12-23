@@ -236,7 +236,6 @@ function walk(first: string | undefined, scope: Map<string, string>, depth: numb
       if (b.exitType === "FROM_METHOD") exitsFromMethod.push(cur);
       if (["FROM_CIRCLE", "FROM_CIRCLE_ITER"].includes(b.exitType) && !loops.includes(b.circleBlockId))
         add("ERROR", "0S.5", `exit ${cur} names loop "${b.circleBlockId}" it is not inside`);
-      if (b.exitType === "FROM_CIRCLE_ITER") add("WARN", "0S.5", `exit ${cur} FROM_CIRCLE_ITER — prefer a guard ЕСЛИ`);
       if (b.exitType === "FROM_METHOD_BY_ARROW") {
         if (kind !== "process") add("ERROR", "0S.5", `exit ${cur} by arrow outside a process script`);
         if (spec.arrows && !spec.arrows.includes(b.targetArrowId)) add("ERROR", "0S.4", `exit ${cur} targetArrowId "${b.targetArrowId}" is not one the user supplied`);
@@ -380,19 +379,84 @@ for (const [id, d] of decl) {
   if (why) add("WARN", "0S.2a", `"${d.name}" (block ${id}): ${why}`);
 }
 for (const [pid] of Object.entries(params)) void pid;
-// header first: on every chain, no BlockNewVar after the first non-NewVar statement (loop elements excluded)
-const chainHeads = [root, ...Object.values<any>(B).flatMap((b) => [b.thenBlockId, b.bodyBlockId,
-  ...Object.values<any>(b.branches ?? {}).map((x) => x.blockId)])].filter(Boolean);
-for (const h of chainHeads) {
-  let cur = B[h]?.type === "BlockFixMethod" || B[h]?.type === "BlockFixEntryPoint" ? B[h].downBlockId : h;
-  let logic = false;
-  while (cur && B[cur]) {
-    const b = B[cur];
-    if (b.type === "BlockNewVar" && logic) { add("WARN", "0S.2a", `"${b.varName}" declared after logic (block ${cur}) — header first`); }
-    if (b.type !== "BlockNewVar") logic = true;
-    cur = b.downBlockId;
+// «Layout» and «Readability» of 0S.2a: what a machine can see of them
+const assigned = new Set(Object.values<any>(B).filter((b) => b.type === "BlockAssign" && E[b.leftExprId]?.exprValueType === "VAR_REF")
+  .map((b) => E[b.leftExprId].varBlockId));
+const exprIdsOf = (e: any): string[] => [e.leftExprId, e.rightExprId, ...Object.values<any>(e.more ?? {}).map((m) => m.exprId),
+  ...Object.values<any>(e.argExprIds ?? {}), ...Object.values<any>(e.args ?? {}).map((x) => x.exprId)].filter((x) => x && E[x]);
+const under = (eid: string): string[] => [eid, ...(E[eid] ? exprIdsOf(E[eid]).flatMap(under) : [])];
+const ownExprs = (b: any): string[] => [b.valueExprId, b.leftExprId, b.rightExprId, b.ifExprId, b.srcExprId, b.returnExprId,
+  ...Object.values<any>(b.branches ?? {}).map((x) => x.exprId)].filter((x) => x && E[x]);
+const bodiesOf = (b: any): string[] => [b.thenBlockId, b.bodyBlockId, ...Object.values<any>(b.branches ?? {}).map((x) => x.blockId)]
+  .filter((x) => x && B[x]);
+const chainOf = (h: string): string[] => { const out: string[] = []; for (let c = h; c && B[c] && !out.includes(c); c = B[c].downBlockId) out.push(c); return out; };
+const isModuleIf = (b: any) => { const e = E[b.ifExprId]; return b.type === "BlockIf" && e?.exprValueType === "VAR_REF" && /^\|.*\|$/.test(decl.get(e.varBlockId)?.name ?? ""); };
+const varsOf = (eid: string) => under(eid).filter((x) => E[x]?.exprValueType === "VAR_REF").map((x) => E[x].varBlockId as string);
+const isRef = (e: any) => e?.type === "ExprAct" && /-K-DYN-S-boi_fields$/.test(e.actId);
+
+// header first: on the top-level chain and in a module, a constant or a field reference declared after logic could stand in
+// the header; a computed value may need the assignments above it, a loop body and a branch declare what they need
+function checkHeader(h: string) {
+  const late = new Set<string>(); let logic = false;
+  for (const id of chainOf(h)) {
+    const b = B[id];
+    if (b.type === "BlockFixMethod" || b.type === "BlockFixEntryPoint") continue;
+    if (b.type !== "BlockNewVar") { logic = true; continue; }
+    if (!logic) continue;
+    const e = E[b.valueExprId], vars = b.valueExprId ? varsOf(b.valueExprId) : [];
+    const ready = e?.exprValueType === "CONST" || (isRef(e) && !under(b.valueExprId).some((x) => E[x]?.actId === VALUE_ACT || E[x]?.type === "ExprCall"));
+    if (ready && !vars.some((x) => assigned.has(x) || late.has(x))) add("WARN", "0S.2a", `"${b.varName}" declared after logic (block ${id}) — header first`);
+    else late.add(id);
   }
 }
+
+// one field path written out more than once in the same script or module body; a path from a variable that is reassigned
+// may mean another record each time
+const pathKey = (eid: string): string => { const e = E[eid];
+  return e.type === "ExprAct" ? `${pathKey(e.leftExprId)}.${e.actId}` : e.exprValueType === "THIS_PROCESS" ? "ЭТА ИНСТАНЦИЯ" : e.exprValueType === "VAR_REF" ? e.varBlockId : eid; };
+const pathName = (key: string) => key.split(".").map((p) => decl.get(p)?.name ?? p.replace(/^F-VALUE-K-DYN.*$/, "#Значение").replace(/^F-(.+)-K-DYN-S-boi_fields$/, "$1")).join(".");
+function checkPaths(h: string) {
+  const uses = new Map<string, number>();
+  const visit = (head: string) => { for (const id of chainOf(head)) {
+    const b = B[id];
+    for (const x of ownExprs(b).flatMap(under)) if (isRef(E[x]) && E[E[x].leftExprId] && !varsOf(x).some((d) => assigned.has(d)))
+      uses.set(pathKey(x), (uses.get(pathKey(x)) ?? 0) + 1);
+    if (!isModuleIf(b)) for (const body of bodiesOf(b)) visit(body);
+  } };
+  visit(h);
+  for (const [k, n] of uses) if (n > 1 && ![...uses].some(([o, m]) => o !== k && m >= n && o.startsWith(`${k}.`)))
+    add("WARN", "0S.2a", `path ${pathName(k)} written ${n} times — declare a variable`);
+}
+
+// the same body twice (two statements or more), a module's copies excepted: they must be identical
+const shape = (id: string): string => { const b = B[id];
+  const expr = (x: string): any => { const e = E[x]; return e ? { t: e.type, k: e.exprValueType ?? e.opType ?? e.actId ?? e.funcName, c: [e.value, e.boCode, e.boiId, e.fieldCode, e.optionId],
+    v: e.varBlockId ? decl.get(e.varBlockId)?.name ?? e.varBlockId : 0, a: Object.keys(e.argExprIds ?? {}), more: Object.values<any>(e.more ?? {}).map((m) => m.opType), s: exprIdsOf(e).map(expr) } : null; };
+  return JSON.stringify([b.type, b.varName ?? b.elementVarName, b.exitType, b.targetArrowId, ownExprs(b).map(expr), bodiesOf(b).map((x) => chainOf(x).map(shape))]); };
+function checkCopies(h: string) {
+  const bodies = new Map<string, string[]>();
+  const visit = (head: string) => { for (const id of chainOf(head)) if (!isModuleIf(B[id])) for (const body of bodiesOf(B[id])) {
+    const ids = chainOf(body);
+    if (ids.length > 1) { const key = ids.map(shape).join(); bodies.set(key, [...(bodies.get(key) ?? []), body]); if (bodies.get(key)!.length > 1) continue; }
+    visit(body);
+  } };
+  visit(h);
+  for (const at of bodies.values()) if (at.length > 1) add("WARN", "0S.2a", `the same body ${at.length} times (blocks ${at.join(", ")}) — one loop or one module`);
+}
+
+const COMPARE = ["Less", "More", "LessEq", "MoreEq", "Eq", "NotEq"], LOGIC = ["And", "Or", "Xor", "Not"];
+const terms = (eid: string): number => { const e = E[eid]; return e?.type === "ExprOp" && LOGIC.includes(e.opType) ? exprIdsOf(e).reduce((n, x) => n + terms(x), 0) : 1; };
+const units = root && B[root] ? [root, ...Object.keys(B).filter((id) => reached.has(id) && isModuleIf(B[id]) && B[B[id].thenBlockId]).map((id) => B[id].thenBlockId as string)] : [];
+for (const h of units) { checkHeader(h); checkPaths(h); checkCopies(h); }
+for (const [id, d] of decl) {
+  // letters and digits mixed twice over (x1y2, 7f3): a random suffix; a real code like A7 or ст95 passes
+  const junk = d.name.match(/[a-z0-9]+/gi)?.find((t) => /[a-z]\d+[a-z]+\d|\d[a-z]+\d/i.test(t));
+  if (junk) add("WARN", "0S.2a", `"${d.name}" (block ${id}): random suffix "${junk}"`);
+}
+for (const [id, b] of Object.entries(B)) for (const x of [b.ifExprId, ...Object.values<any>(b.branches ?? {}).map((r) => r.exprId)])
+  if (x && terms(x) > 3) add("WARN", "0S.2a", `block ${id}: a condition of ${terms(x)} parts — name it with a boolean variable`);
+for (const [id, e] of Object.entries(E)) if (e.type === "ExprOp" && COMPARE.includes(e.opType))
+  for (const x of exprIdsOf(e)) if (E[x].constType === "BigDecimal" && /[.,]\d*[1-9]/.test(E[x].value ?? "")) add("WARN", "0S.2a", `expression ${id} compares with the magic number ${E[x].value} — a named variable`);
 
 finish();
 

@@ -115,10 +115,11 @@ English `snake_case` with no decoration (`step`, `formula`, `model_step`), and l
   in the child; `~Объем~` of a row, `~Объем*~` of the record created from it. The `*` is part of the convention, not a
   defect: never flag it in a review.
 
-**Layout — declarations first.** A script (and every module, 0S.2a «Modules») opens with a header of
-`Пусть` blocks; the logic comes after it, and below the header there is only assignment and logic (loop
-elements are declared by their loop and stay where the loop is). A header line either declares the
-variable empty or initialises it at once when its value is already known:
+**Layout — declarations first.** A script (and every module, 0S.2a «Modules») opens with a header of `Пусть` blocks for
+everything it reuses; the logic comes after it. Below the header a `Пусть` is only for what depends on a loop
+element, belongs to one branch or must be computed after an assignment («Readability» below); loop elements are
+declared by their loop. A header line declares the variable empty or initialises it at once when its value is
+already known:
 
 | kind | empty declaration | IDE shows |
 |---|---|---|
@@ -129,6 +130,46 @@ variable empty or initialises it at once when its value is already known:
 | field reference | — none; initialise: `Пусть ~Статус~ = #заявка#.Статус` | |
 
 The two empty constants are in 0S.6. Text and number have no empty form — they always take a value.
+
+**Readability — clean code.** A person will read and change the script after you; working is not enough.
+
+- **Reuse through a variable, declared early.** A field path used more than once gets one `Пусть`, as near the
+  top as its record is known, and every later use takes the variable, not the path again. **Hold the field
+  reference `~Статус~`, not its value**: a reference is live — `~Статус~.#Значение` reads what the field holds
+  now, and assigning to it writes the field — while `#статус#` = `….#Значение` keeps the value of the moment it
+  was declared `[C]`. A value variable is right when nothing writes the field between its uses, or when the old
+  value is what you need.
+- **What comes from a loop is declared in the loop**, near the start of its body; such a `Пусть` starts afresh on
+  every pass `[C]`, so a total is declared above the loop. A `Пусть` inside an `ЕСЛИ` is fine when only that
+  branch needs it. Do not scatter declarations through the logic.
+- **Names say what the thing is in the business**: `#руководитель юристов#`, not `#рук x1y2#`. No random
+  suffixes, no technical codes, no unclear abbreviations.
+- **A long condition becomes a boolean variable** with a telling name: `Пусть #можно редактировать?# = …`, then
+  `ЕСЛИ #можно редактировать?#`. It is computed once, where it is declared `[C]`: put it right before its `ЕСЛИ`,
+  after the assignments it depends on and inside the checks that make it safe to compute. No second variable that
+  only negates the first — write `НЕ`.
+- **No copied logic**: the same block for several values is one loop or one module (below).
+- **No magic numbers**: `#количество# > 0`, not `#количество# > 0,5`; an unobvious number gets a named variable.
+- **Cut the special case first**: `Продолжить цикл` at the top of the body instead of wrapping all of it in `ЕСЛИ`.
+
+```text
+Bad
+ЦИКЛ #зап x1y2# : ЭТОТ ПРОЦЕСС.Запросы на покупку.#Значение
+    ЕСЛИ #зап x1y2#.Регистрационный №.#Значение.#Пусто? И #зап x1y2#.Количество.#Значение > 0,5 И НЕ #зап x1y2#.Отменен?.#Значение
+        #зап x1y2#.Регистрационный №.#Значение = #ном#
+
+Good
+Пусть ~Запросы~ = ЭТОТ ПРОЦЕСС.Запросы на покупку
+ЦИКЛ #запрос# : ~Запросы~.#Значение
+    Пусть ~Регистрационный №~ = #запрос#.Регистрационный №      ← depends on the loop, so it lives in it
+    Пусть #есть номер?# = НЕ ~Регистрационный №~.#Значение.#Пусто?
+    Пусть #есть что покупать?# = #запрос#.Количество.#Значение > 0 И НЕ #запрос#.Отменен?.#Значение
+    ЕСЛИ #есть номер?# ИЛИ НЕ #есть что покупать?#
+        Продолжить цикл: #запрос#
+    ~Регистрационный №~.#Значение = #следующий номер#           ← written through the reference
+```
+
+How `#следующий номер#` is computed is left out.
 
 **Modules.** A module is a **boolean variable** `|Имя|` whose name is unique within the Company, used
 **only** as the sole condition of an `ЕСЛИ` that has **no `ИНАЧЕ ЕСЛИ` and no `ИНАЧЕ`**:
@@ -239,8 +280,8 @@ and the bound is evaluated ONCE on entry — reassigning its variable inside the
 {"exitType":"FROM_METHOD_BY_ARROW","targetArrowId":"<arrow id from the user>","type":"BlockExit"}
 ```
 `FROM_METHOD` = «Выйти из метода», and it **carries the return value** — a body without it returns
-nothing. `FROM_CIRCLE` = break, `FROM_CIRCLE_ITER` = continue (both name their loop block; `FROM_CIRCLE` is the
-one that is exercised — prefer a guard `ЕСЛИ` over continue).
+nothing. `FROM_CIRCLE` = break, `FROM_CIRCLE_ITER` = continue («Продолжить цикл»); both name their loop
+block and work from inside an `ЕСЛИ` of its body, in a counted loop and in a loop over records `[C]`.
 `FROM_METHOD_BY_ARROW` leaves a **process** script through a named arrow. An exit block never has a
 `downBlockId`. **A process script ends by the figure it sits in** `[C]`: a **Script** figure (exactly ONE
 outgoing arrow) ends in a plain `{"exitType":"FROM_METHOD","type":"BlockExit"}` with no return value; a
@@ -611,7 +652,9 @@ Run all of it — the IDE will not tell you about any of these:
    before you deliver it (§14 «Tooling that already exists» lists the checkers already written for one project; ask the user
    whether that project's folder is at hand before writing a new one).
 8. **House style** (0S.2a): every name carries its decoration, `#…#` is all lower case, an inner twin of an
-   outer variable ends in `*`, a boolean ends in `?`, counters are bare, the header precedes the logic, a module's `ЕСЛИ` holds nothing but `|…|`
+   outer variable ends in `*`, a boolean ends in `?`, counters are bare, the header precedes the logic,
+   a field path used more than once is a variable, a value variable is not read after its field was written unless the old value is meant, names carry
+   no random suffix or technical code, a long condition has a name, no block is copied, a module's `ЕСЛИ` holds nothing but `|…|`
    and has no other branch, no `ЭТА ИНСТАНЦИЯ` inside a module, every copy of a module is byte-identical.
 9. **Pure ASCII** (0S.3): not one character outside ASCII is left in the file — Cyrillic, `«»`, `—`, `№` are all
    `\uXXXX` escapes.

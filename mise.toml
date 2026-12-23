@@ -918,7 +918,7 @@ for (const [name, t] of Object.entries<any>(Bun.TOML.parse(await Bun.file("mise.
 // the root documents are built from the reference files, never committed on test (CI commits them to main)
 await $`mise run docs-build`;
 if ((await $`git ls-files MYBPM-IMPORTS.md MYBPM-UI-API.md`.text()).trim()) { console.error("MYBPM-IMPORTS.md / MYBPM-UI-API.md are tracked — they are built (mise run docs-build): git rm --cached them"); process.exit(1); }
-await $`bun test ./tools/docs.test.ts`;
+await $`bun test ./tools/docs.test.ts ./tools/validate-script.test.ts`;
 await $`mise run skills-check`;
 // the Codex manifest is derived from the Claude one and committed (mise publish regenerates it)
 await $`bun tools/codex-manifest.bun.ts --check`;
