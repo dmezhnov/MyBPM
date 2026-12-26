@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Grader for a `.mybpm.zip` structure archive — a thin wrapper over the form lint of `MYBPM-IMPORTS.md`
- * 0.10 (`lintArchive`, taken from the document itself, so the working copy's rules are the ones applied).
+ * 0.10 (`lintArchive` and what it calls, taken from the document itself, so the working copy's rules are the ones applied).
  * The lint is the one checker; this file only reads the zip, checks its layout (0.1) and maps the lint lines
  * to severities for the eval scripts (tools/grade-eval.bun.ts, tools/score-eval-crm.bun.ts):
  *   FATAL — a `FATAL …` lint line or a broken zip layout: the import fails outright
@@ -11,7 +11,7 @@
  *   bun tools/validate-archive.bun.ts <file.mybpm.zip> [--json] [--source <the export it amends>]
  */
 import { unzip } from "./zip.ts";
-import { docText } from "./docs.ts";
+import { docText, lintOf } from "./docs.ts";
 
 type Sev = "FATAL" | "ERROR" | "WARN";
 const ROOT = import.meta.dir + "/..";
@@ -22,9 +22,7 @@ const asJson = Bun.argv.includes("--json");
 if (!file) { console.error("usage: validate-archive.bun.ts <file.mybpm.zip> [--json] [--source <export.mybpm.zip>]"); process.exit(2); }
 
 const doc = await docText("MYBPM-IMPORTS.md");
-const block = doc.match(/```js\n(function lintArchive[\s\S]*?\n)```/)?.[1];
-if (!block) { console.error("MYBPM-IMPORTS.md 0.10: no lintArchive block"); process.exit(2); }
-const lintArchive = new Function(`${block}\nreturn lintArchive;`)() as (jsonl: string, doc: string, meta?: string, source?: string) => string;
+const lintArchive = lintOf(doc);
 
 const found: { sev: Sev; rule: string; msg: string }[] = [];
 const add = (sev: Sev, msg: string) => found.push({ sev, rule: /\(([^()]*)\)\s*$/.exec(msg)?.[1] ?? "", msg });

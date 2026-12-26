@@ -46,10 +46,17 @@ kinds of line per BO — this is the ONLY place where a Block IDE script exists 
   appears as `soNeVGRXpXjR~D6A-KDppzVnPAm0m1FIj` under `workScripts` and `iRBrFcK7TvONKo~3-…` under
   `testScripts`. Match a def to a hook by the part AFTER the last `-`.
 - `methodScriptIds` lists the BO's own (local) methods (`[]` when the BO has none). **Local methods DO travel** `[C]` (below «Local methods travel»).
-  Whether a re-import that omits / nulls a hook UNWIRES it, or that drops a method from `methodScriptIds` removes
-  it, is not known yet `[U]` — §18. On the stand a field script is unwired by `save-bo-scripts` without it, a hook
+  **An import that omits a hook UNWIRES it** `[C]`: the new version holds the hooks the line names and no other, and
+  nothing says so. To ship some of the scripts and keep the rest, mark the line as a part ("Part of the scripts" below).
+  Whether dropping a method from `methodScriptIds` removes it is not known yet `[U]` — §18. On the stand a field script is unwired by `save-bo-scripts` without it, a hook
   cannot be unwired at all (make it «entry → `BlockExit FROM_METHOD`»: an EMPTIED hook body fails every form save),
   and a local method belongs to every script version — delete it from each (`MYBPM-UI-API.md` §5g, traps 68a/68b) `[C]`.
+- **Part of the scripts**: `"partial": true` with `"includedKinds": ["AFTER_SAVE"]` in `workScripts` (and in
+  `testScripts`) says the line holds only these kinds; the import takes them and keeps the stand's other hooks with
+  their bodies `[C]` (field scripts and methods `[I]`). Kinds: `ON_OPEN_FORM`, `ON_CLOSE_FORM`, `AFTER_SAVE`,
+  `ON_INSTANCE_CREATION`, `ON_FIELD_CHANGE`, `METHODS`; for some of the field scripts add
+  `"includedFieldScriptCodes": ["<field code>"]`. An export of chosen scripts writes these keys itself, a full one
+  `"partial": false`.
 
 ### `ScriptDefStructDto` = a Part II script minus the clipboard envelope
 

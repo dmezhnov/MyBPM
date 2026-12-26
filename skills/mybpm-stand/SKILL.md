@@ -27,6 +27,7 @@ and the links at the top of each file open the files that hold the sections it n
 - `references/11-5h-field-settings.md`: 5h. Field settings
 - `references/12-5i-every-field-type-widget.md`: 5i. Every field type, widget and system field; 5j. BO header settings; 5k. Card tabs; 5l. BO views; 5m. The constructor sidebar
 - `references/13-5n-company-settings-that-name.md`: 5n. Company settings that name a BO; 5o. «Выставление сервисов»; 5p. Working time
+- `references/13a-5q-reports-analytics.md`: 5q. Reports ("Аналитика") - a table over the records, with totals and an xlsx [C]
 - `references/14-6-records-excel-import-export.md`: 6. Records: Excel import and export; Import and export through the API; The import and export dialogs in the UI [C]; 6a. Creating a record WITHOUT the UI; 6b. The FORM cycle; 6c. The registry and the record card in the UI [C]; Files and templates; The file format itself → MYBPM-IMPORTS.md Part III
 - `references/15-7-kanban-columns-card-template.md`: 7. Kanban; How the registry and the kanban sort
 - `references/16-8-html-fields-sections-what.md`: 8. HTML fields and «Текст» sections
@@ -38,7 +39,7 @@ and the links at the top of each file open the files that hold the sections it n
 
 ## Is this copy the latest? — once per conversation, first
 
-This copy of the skill is version **1.5.91**. Before the first answer of a conversation:
+This copy of the skill is version **1.5.92**. Before the first answer of a conversation:
 
 - the `mybpm-stand` MCP tools connected → nothing to fetch: the server compares itself with the latest
   release, and its first answer (and every `stand_list`) carries a «NOTE for the assistant» when a newer one is

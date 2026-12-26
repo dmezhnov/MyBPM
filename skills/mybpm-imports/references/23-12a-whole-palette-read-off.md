@@ -597,6 +597,24 @@ F-yesMethod-K-FIX-T-ConfirmForm                            метод Да      
 F-title-K-FIX-T-ConfirmForm                                заголовок                              () → Text/String
 ```
 
+**A report** (value kind "Аналитика", `ReportRefCode`; the stand's report codes are `REPORT_LIST` of the IDE) `[C]` - a script
+cannot read its rows, it makes a link to its xlsx:
+
+```text
+F-<column code>-K-DYN-S-report_columns                     a column of the report                 () → ReportColumn/ReportColumnRefCode
+F-createColumnFilter-K-FIX-T-ReportColumnRefCode           #фильтр (on a column)                  (filterValue:Object) → Filter/AbstractFilter
+F-createReportGenerationUrl-K-FIX-T-ReportRefCode          #создать ссылку на формирование отчета () → Object/ScriptReportUrlGenerator
+F-filter-K-FIX-T-ScriptReportUrlGenerator                  Фильтр                                 () → Filter/AbstractFilter
+F-setOrderForColumn-K-FIX-T-ScriptReportUrlGenerator       #задать сортировку                     (order:EnumRef/ReportFilterSortType, columnRef:ReportColumn/ReportColumnRefCode) → —
+F-generateOperativeReportLink-K-FIX-T-ScriptReportUrlGenerator #сгенерировать ссылку              () → Text/String
+```
+
+The constant: `{"type":"ExprValue","exprValueType":"CONST","constType":"ReportRefCode","valueType":{"type":"Report","baseType":"ReportRefCode","isArray":false,"reportCode":"<code>"},"reportCode":"<code>"}`.
+Keep the generator in a variable; `<variable>.Фильтр = <column>.#фильтр(<value>)` (an option or a text), `#задать сортировку` is a
+statement without a right side, the text of the link is `#сгенерировать ссылку`. The filter acts on the total too. The link opens
+**for an administrator only** (anyone else gets «access denied») and leads to the address set in the stand's own settings. Give
+it out as text, not in a LINK field: a click on such a field does not load the file `[I]`.
+
 `Object/ElectronicColorPalette`
 ```text
 F-blue-K-FIX-T-ElectronicColorPalette                      Синий (0..255)                         () → Number/BigDecimal

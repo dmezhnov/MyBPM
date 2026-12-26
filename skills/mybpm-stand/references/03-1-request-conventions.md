@@ -52,7 +52,9 @@ Sections named below, by file: [3](05-3-access-rights.md) · [5b](08-5b-creating
     БЕЗОПАСНОСТЬ, loading `v2/user-profile/v2/load-person-profile-details` → `{surname, name, leader, position, phone,
     email, avatarFileId}` and `v2/person/v2/load-person-access-level`. ДАННЫЕ: Фамилия and Имя editable (the header
     name follows the typing before any save), Email / Должность / Телефон read-only, the role as a chip, «Сменить
-    аватар»; no company anywhere. ЯЗЫК СИСТЕМЫ lists the active languages (`v2/company/system-languages`).
+    аватар»; no company anywhere. ЯЗЫК СИСТЕМЫ lists the active languages (`v2/company/system-languages`);
+    the choice is `v2/person/change-language` P `{language}` (`RUS`, `ENG` …) → an empty body, and **it ends the session at once**
+    ("Illegal Session"): log in again, the new session has the new language.
     СОХРАНИТЬ → `v2/person/v2/update-person-access-level P {accessLevel:<the current level>}` +
     `v2/person/update-person-profile-details B {surname, name, leader, position, phone, email, avatarFileId}` +
     a re-load. A user who sends a higher level for themselves gets HTTP 403 `AccessDenied` and keeps the level.

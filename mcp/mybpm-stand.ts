@@ -605,54 +605,21 @@ function emptyOptionCompares(def: any): string[] {
 const cut = (s: unknown, n = 1500) => (typeof s === "string" && s.length > n ? s.slice(0, n) + " …" : s);
 const clean = (o: any) => JSON.parse(JSON.stringify(o, (_, v) => (v === null || (Array.isArray(v) && !v.length) ? undefined : v)));
 
-async function importReport(s: Stand, importId: string) {
-  const data = await s.call("import-structure/load-import-data", { importId });
-  const errors: any[] = [];
-  let pageId: string | undefined;
-  for (let i = 0; i < 20; i++) {
-    const page = await s.call("import-structure/load-import-errors", pageId ? { importId, pageId } : { importId });
-    errors.push(...(page?.errorRecords ?? []).map((e: any) => clean({ ...e, id: undefined, importId: undefined })));
-    if (!page?.nextPageId || !page?.errorRecords?.length) break;
-    pageId = page.nextPageId;
-  }
-  const bos = await s.call("import-structure/load-import-bo-infos", {}, { importId });
-  const records = data?.status === "ANALYZED" ? await recordLines(s, importId) : [];
-  const notes = [
-    ...records.filter((r) => r.mode === "UPSERT" && r.existsOnTarget !== undefined).map((r) =>
-      `record line ${r.bo} «${r.name}» is «Обновить поля» (UPSERT): the apply overwrites the existing or conflict-mapped record with the archive's — a user's e-mail is the login (IMPORTS §8)`),
-    ...(data?.status === "ANALYZED" ? await droppedUnits(s, importId, bos) : []),
-  ];
-  return { importId, status: data?.status, error: cut(data?.error), conflicts: await conflictRows(s, importId, data?.conflicts), errors, bos,
-    ...(records.length ? { records } : {}), ...(notes.length ? { notes } : {}) };
-}
+const IMP = "import-structure/";
 
 /** The archive's record lines (tab «Инстанции», R3 step 4) with their apply mode — Person / PersonGroup / dictionary rows. */
-async function recordLines(s: Stand, importId: string) {
-  const first = await s.call("import-structure/load-import-instances", { importId }).catch(() => null);
+async function recordLines(s: Stand, importId: string, strict = false) {
+  const first = await s.call(IMP + "load-import-instances", { importId }).catch((e: any) => { if (strict) throw e; return null; });
   const rows: any[] = [];
   for (const b of first?.businessObjects ?? []) {
-    const page = await s.call("import-structure/load-import-instances", { importId, boCode: b.boCode }).catch(() => null);
+    const page = await s.call(IMP + "load-import-instances", { importId, boCode: b.boCode }).catch((e: any) => { if (strict) throw e; return null; });
     for (const i of page?.instances ?? []) rows.push({ bo: i.boCode, name: i.name, compositeId: i.compositeId, existsOnTarget: i.existsOnTarget, mode: i.applyMode });
   }
   return rows;
 }
 
-/** Units the rights name that neither the target nor the archive knows: the per-BO diff calls them «XXX», the apply drops them (IMPORTS §8). */
-async function droppedUnits(s: Stand, importId: string, bos: any[]) {
-  const notes: string[] = [];
-  for (const b of (bos ?? []).filter((x: any) => x?.structTypes?.includes("ACCESS_RIGHTS"))) {
-    const rec = await s.call("import-structure/load-import-bo-record", { importId, recordId: b.importRecordId }).catch(() => null);
-    const after = rec?.accessRightsInfo?.boAccessRightChange?.accessGroupChange?.after ?? {};
-    for (const [action, a] of Object.entries<any>(after))
-      for (const u of a?.orgUnitRecordList ?? [])
-        if (/^XXX( XXX)?$/.test(u?.name ?? ""))
-          notes.push(`${b.name}: ${action} names ${u.type} ${u.id}, unknown to the target and without its record line in the archive — the apply drops it silently (an action left with no one = nobody); keep its Person / PersonGroup line in the archive or map it (IMPORTS §8)`);
-  }
-  return notes;
-}
-
 async function logRow(s: Stand, importId: string) {
-  const rows = await s.call("import-structure/load-import-file-records", {}, { paging: { offset: 0, limit: 50 } });
+  const rows = await s.call(IMP + "load-import-file-records", {}, { paging: { offset: 0, limit: 50 } });
   return (rows ?? []).find((r: any) => r.id === importId);
 }
 
@@ -673,21 +640,477 @@ async function conflictRows(s: Stand, importId: string, conflicts: any) {
   }));
 }
 
+// ── what an import takes away, opens or drops without a word (UI-API §5, IMPORTS §8) ─────────────────────
+
+type Unit = { type: string; id: string; name: string };
+const unitKey = (u: Unit) => `${u.type}-${u.id}`;
+
+/** A rule as its subjects: undefined = everyone (no rule, or accessForAll), else key -> the name shown; no key = nobody. */
+function ruleOf(x: any, fields: any[] = []): Map<string, string> | undefined {
+  if (!x || x.accessForAll) return undefined;
+  const out = new Map<string, string>((x.orgUnitRecordList ?? []).map((u: Unit) => [unitKey(u), u.name ?? u.id]));
+  for (const [k, on] of Object.entries(x.authorsField ?? {})) if (on === true) out.set(k, k === "accessForAuthor" ? "author" : k.replace(/^accessFor/, ""));
+  if (x.participants) out.set("participants", "participants");
+  for (const [id, v] of Object.entries<any>(x.fromFields ?? {}))
+    if (v?.accessForContent) out.set(`from ${id}`, `from the field ${nameOf(fields.find((f) => f.fieldId === id) ?? { fieldId: id })}`);
+  return out;
+}
+const holders = (rule: Map<string, string>) => [...rule.values()].join(", ") || "nobody";
+const closedActions = (group: any) => BO_ACTIONS.filter((k) => ruleOf(group?.[k]));
+
+/** What an import does to one right, in the words of the stand's own rows: «BO · Проба API · view · Проба группа». `final` = a rollback does
+ *  not give it back (a unit without its line in the archive, IMPORTS §8). */
+type RightsRow = { by: "package" | "line"; does: "adds" | "takes" | "nothing"; text: string; lost?: Unit; final?: boolean };
+type ImportRights = { name: string; by: Set<string>; rows: RightsRow[]; wiped: string[] };
+
+/** One place of an ordinary rights line: `before` = the stand, `after` = the apply. `open` = the units under a conflict, by the archive's
+ *  id: true = already mapped. Such a unit keeps the archive's id in `after`, so it is matched with `before` by type and name.
+ *  `stays` = a rollback does not return the place to its former rule, whoever loses it here loses it for good. */
+function lineRows(where: string, change: any, o: { isNew: boolean; fields: any[]; conflicts: Map<string, boolean>; stays?: boolean }): RightsRow[] {
+  const rows: RightsRow[] = [];
+  for (const action of BO_ACTIONS) {
+    const row = (does: RightsRow["does"], who: string, lost?: Unit) => rows.push({ by: "line", does, text: `${where} · ${action} · ${who}`, lost, final: does === "takes" && o.stays });
+    const had: Unit[] = o.isNew ? [] : change?.before?.[action]?.orgUnitRecordList ?? [];
+    const before = o.isNew ? undefined : ruleOf(change?.before?.[action], o.fields), after = ruleOf(change?.after?.[action], o.fields);
+    let mayStay = ""; // an open conflict may still be mapped onto one of those who lose
+    for (const u of after ? (change.after[action].orgUnitRecordList ?? []) as Unit[] : []) {
+      const mapped = o.conflicts.get(u.id);
+      if (mapped === undefined && !/^XXX( XXX)?$/.test(u.name ?? "")) continue;
+      after!.delete(unitKey(u));
+      if (mapped === undefined) { // no unit line in the archive: the apply drops the unit, known to the stand or not
+        if (!before?.has(unitKey(u))) row("nothing", `${u.type} ${u.id} - no unit line in the archive, the apply drops it`);
+        continue;
+      }
+      const same = had.find((h) => h.type === u.type && h.name === u.name && !after!.has(unitKey(h)));
+      after!.set(same ? unitKey(same) : unitKey(u), u.name);
+      if (!same && !mapped) mayStay = " (kept if the conflict is mapped onto it)";
+    }
+    if (!before) {
+      if (after) row(o.isNew ? "adds" : "takes", o.isNew ? holders(after) : after.size ? `everyone but ${holders(after)}` : "everyone");
+      continue;
+    }
+    if (!after) { row("adds", "everyone"); continue; }
+    for (const [k, name] of after) if (!before.has(k)) row("adds", name);
+    for (const [k, name] of before) if (!after.has(k)) {
+      const lost = had.find((h) => unitKey(h) === k);
+      row("takes", name + (lost ? mayStay : ""), lost);
+    }
+  }
+  return rows;
+}
+
+/** The rows of a rights line (AccessStructDto) of one BO: its actions, fields and tabs. `fields` = the BO on the stand, undefined = a new BO;
+ *  `own` = the archive's fields, which name the ones the stand does not have yet. */
+function boRightsRows(rec: any, fields: any[] | undefined, conflicts: Map<string, boolean>, own: any[]): RightsRow[] {
+  const info = rec.accessRightsInfo ?? {}, added = new Set((rec.structureInfo?.addedField ?? []).map((f: any) => f.fieldCode));
+  const onStand = (code: string, label: string) => fields?.find((f) => f.code === code || f.nativeFieldType === code || (!f.code && f.label === label));
+  // measured: a rollback leaves a tab as it stands and opens every system field of a BO it restores (IMPORTS §8)
+  const hasBoLine = !!rec.structTypes?.includes("STRUCTURE");
+  const rows = (where: string, c: any, exists: boolean, stays = false) => lineRows(where, c?.accessGroupChange, { fields: [...(fields ?? []), ...own], conflicts, stays,
+    isNew: !fields || (!exists && !closedActions(c?.accessGroupChange?.before).length) });
+  return [
+    ...rows(`BO · ${rec.name}`, info.boAccessRightChange, true),
+    ...(info.fieldAccessRightsChange ?? []).flatMap((c: any) =>
+      rows(`FIELD · ${c.fieldName ?? c.fieldCode}`, c, !added.has(c.fieldCode) && !!onStand(c.fieldCode, c.fieldName), hasBoLine && c.fieldArchetype === "NATIVE")),
+    ...(info.tabAccessRightsChange ?? []).flatMap((c: any) => rows(`TAB · ${c.tabName ?? c.tabCode}`, c,
+      !added.has(c.tabGroupCode) && !!onStand(c.tabGroupCode, c.tabGroupCode)?.tabs?.some((t: any) => t.code === c.tabCode || t.label === c.tabName), true)),
+  ];
+}
+
+/** A package of rights (HolderAccessSliceDto), asked per BO: without boCode the stand answers the first one's rows only. It reaches every
+ *  right its holders have in the company, so `businessObjects` also names BOs, reports and menu items the archive does not. */
+async function packageRights(s: Stand, importId: string): Promise<{ code: string; name: string; raw: any[]; rows: RightsRow[] }[]> {
+  // a server older than the packages has no such route
+  const first = await s.call(IMP + "load-import-holder-access", { importId }).catch((e: any) => { if (e?.errorType === "HTTP 404") return null; throw e; });
+  return Promise.all((first?.businessObjects ?? []).map(async (b: any) => {
+    const raw: any[] = (await s.call(IMP + "load-import-holder-access", { importId, boCode: b.boCode }))?.rows ?? [];
+    const rows = raw.flatMap((r): RightsRow[] => {
+      const row = (does: RightsRow["does"], why = "") => [{ by: "package" as const, does, text: r.name + why }];
+      if (r.holderMissing) return row("nothing", " - no such holder on this stand");
+      if (r.anchorMissing) return row("nothing", " - no such BO, field, tab or report on this stand");
+      if (r.targetOnly) return r.applyMode === "UPSERT" ? row("takes") : [];
+      if (r.existsOnTarget) return [];
+      return r.applyMode === "IGNORE" ? row("nothing", " - ignored") : row("adds");
+    });
+    return { code: b.boCode, name: b.boName, raw, rows };
+  }));
+}
+
+/** A closed rule the apply or the rollback may open to everyone without a word. `want` = the access group that must hold in the end;
+ *  `union` = the former subjects are added to the new ones (a menu item: the analysis never shows what its line does to its rights);
+ *  `openStays` = a place that reads open is left open: after a rollback that is how it was before the import;
+ *  `late` = the place reads open already, so only the end of `graceMs` tells whether the rule came; `native` = a system field; `folder` = a menu
+ *  item of the type GROUP: its line carries no viewers, and a rollback gives back its lock, not its rule. */
+type KeptRule = { key: string; id?: string; what: string; want: any; fields: any[]; at: () => Promise<RightsAt>; graceMs: number; native?: string; folder?: boolean; union?: boolean; openStays?: boolean; late?: boolean };
+
+// measured: a tab and a menu item read open at once, a system field 2.4-4.3 s later, and a save before it reads open is lost
+const QUICK_MS = Math.min(SETTLE_MS, 1200);
+/** A place as a list over several BOs names it: a tab «Системные» is on every one of them. */
+const placed = (p: { key: string; what: string }) => (p.key.startsWith("menu:") ? p.what : `${p.key}: ${p.what}`);
+const ruleTexts = (r: KeptRule, actions = closedActions(r.want), place = placed(r)) => actions.map((k) => `${place} · ${k} · ${holders(ruleOf(r.want[k], r.fields)!)}`);
+const NOT_BACK = " (a rollback does not give it back)";
+
+/** One place of rights on the stand; `key` = the BO's code, or `menu:<code>`; `id` = of the BO, the field, the tab or the menu item: an import may rename a place.
+ *  A system field has the same id on every BO, so only `key` and `id` together tell a place. */
+type Place = { key: string; id: string; what: string; at: RightsAt; graceMs: number; native?: string; folder?: boolean };
+/** The rules of these places that are closed now; the lock flag may lie, so each one is read. */
+async function closedRules(fields: any[], places: Place[]): Promise<KeptRule[]> {
+  const read = await Promise.all(places.map(async (p) => ({ ...p, fields, want: await p.at.load(), at: async () => p.at })));
+  return read.filter((r) => closedActions(r.want).length);
+}
+const fieldPlace = (s: Stand, key: string, boId: string, fields: any[], f: any): Place =>
+  ({ key, id: f.fieldId, what: `FIELD · ${f.label ?? f.code ?? f.nativeFieldType}`, at: fieldAt(s, boId, fields, f), graceMs: SETTLE_MS, native: f.nativeFieldType || undefined });
+const tabPlaces = (s: Stand, key: string, boId: string, fields: any[], take: (g: any, t: any) => boolean): Place[] => fields.filter((g) => g.type === "TAB_GROUP")
+  .flatMap((g) => (g.tabs ?? []).filter((t: any) => take(g, t)).map((t: any) => ({ key, id: t.id, what: `TAB · ${t.label ?? t.code}`, at: tabAt(s, boId, fields, g, t), graceMs: QUICK_MS })));
+const menuPlaces = async (s: Stand, codes: string[], take: (m: any) => boolean): Promise<Place[]> => (codes.length ? await menuTree(s) : []).filter((m) => codes.includes(m.code) && take(m))
+  .map((m) => ({ key: `menu:${m.code}`, id: m.id, what: `MENU · ${m.displayName}`, at: menuAt(s, m.id), graceMs: QUICK_MS, folder: m.type === "GROUP" }));
+
+/** The closed rules of a BO's tabs and system fields as they stand now. */
+const boRules = (s: Stand, key: string, boId: string, fields: any[], take: { tab?: (g: any, t: any) => boolean; native?: (f: any) => boolean } = {}): Promise<KeptRule[]> => closedRules(fields, [
+  ...tabPlaces(s, key, boId, fields, take.tab ?? (() => true)),
+  ...fields.filter((f) => f.nativeFieldType && (take.native?.(f) ?? true)).map((f) => fieldPlace(s, key, boId, fields, f)),
+]);
+
+/** The closed views of these menu items, by code. */
+const menuRules = async (s: Stand, codes: string[], take: (m: any) => boolean = () => true): Promise<KeptRule[]> =>
+  (await closedRules([], await menuPlaces(s, codes, take))).map((r) => ({ ...r, union: true }));
+const isFolder = (m: any) => m.type === "GROUP";
+const boPlace = (s: Stand, key: string, boId: string, bo: any): Place => ({ key, id: boId, what: `BO · ${bo.name ?? key}`, at: boAt(s, boId, bo.formFields ?? [], key), graceMs: SETTLE_MS });
+/** The id of a BO by its code; null = the stand has none. */
+const boIdIfAny = (s: Stand, boCode: string): Promise<string | null> =>
+  s.call(BO_ + "load-bo-id-by-code", { boCode }).catch((e: any) => { if (/No bo with code/.test(e.message)) return null; throw e; });
+
+/** The places of these BOs and menu items whose lock is on while everyone sees them - the mark of a rule that an import lost: the lock comes with the
+ *  BO line or the menu line and comes back with a rollback, the rule with neither (IMPORTS §8). A `rollback` can only have lost the rule of a tab, a
+ *  system field or a folder, so it looks at those alone. Read twice: a rule may arrive after its lock. */
+async function openLocks(s: Stand, boCodes: string[], menuCodes: string[], after: "apply" | "rollback"): Promise<Place[]> {
+  const undone = after === "rollback";
+  const bos = await Promise.all(boCodes.map(async (code) => {
+    const boId = await boIdIfAny(s, code);
+    if (!boId) return [];
+    const bo = await loadBo(s, boId), fields: any[] = bo.formFields ?? [];
+    return [...(bo.chosenAccessRight && !undone ? [boPlace(s, code, boId, bo)] : []), ...tabPlaces(s, code, boId, fields, (_, t) => t.chosenAccessRight),
+      ...fields.filter((f) => f.chosenAccessRight && (undone ? f.nativeFieldType : !f.widgetType)).map((f) => fieldPlace(s, code, boId, fields, f))];
+  }));
+  const stillOpen = async (places: Place[]) => {
+    const closed = await Promise.all(places.map(async (p) => closedActions(await p.at.load()).length));
+    return places.filter((_, i) => !closed[i]);
+  };
+  const open = await stillOpen([...bos.flat(), ...await menuPlaces(s, menuCodes, (m) => m.chosenAccessRight && (!undone || isFolder(m)))]);
+  if (!open.length) return [];
+  await sleep(QUICK_MS);
+  return stillOpen(open);
+}
+const capped = (texts: string[], max = 40) => (texts.length > max ? [...texts.slice(0, max), `... and ${texts.length - max} more`] : texts);
+
+/** The closed actions of a rule that do not hold now: open to everyone, or (`union`) without one of the former subjects. */
+const lostActions = (r: KeptRule, now: any) => closedActions(r.want).filter((k) => {
+  const n = ruleOf(now?.[k]);
+  return n ? !!r.union && [...ruleOf(r.want[k])!.keys()].some((x) => !n.has(x)) : !r.openStays;
+});
+
+/** The former subjects of a rule that is still closed but no longer has them; `unit` = the group, user or department among them. */
+const lostSubjects = (r: KeptRule, now: any, place = r.what) => closedActions(r.want).flatMap((k) => {
+  const n = ruleOf(now?.[k]), units: Unit[] = r.want[k].orgUnitRecordList ?? [];
+  return n ? [...ruleOf(r.want[k], r.fields)!].filter(([key]) => !n.has(key)).map(([key, name]) => ({ text: `${place} · ${k} · ${name}`, unit: units.find((u) => unitKey(u) === key) })) : [];
+});
+
+/** Writes the closed actions of `want` over `now` and switches the lock on. Units persist only through orgUnitToAdd (trap 3), all of
+ *  them: what still reads as «already there» may be a stale read. A rule that is closed now keeps its own subjects too. */
+async function writeRule(at: RightsAt, want: any, now: any, actions: string[]) {
+  const next = structuredClone(now ?? {});
+  for (const k of actions) {
+    const w = structuredClone(want[k]), n = next[k], closed = !!ruleOf(n), units: Unit[] = w.orgUnitRecordList ?? [], there: Unit[] = n?.orgUnitRecordList ?? [];
+    next[k] = { ...w, accessForAll: false, orgUnitRecordList: there, orgUnitToAdd: units,
+      orgUnitToDelete: closed ? [] : there.filter((u) => !units.some((x) => unitKey(x) === unitKey(u))) };
+    if (!closed) continue;
+    next[k].participants = !!(w.participants || n.participants);
+    next[k].fromFields = { ...n.fromFields, ...w.fromFields };
+    for (const [flag, on] of Object.entries(n.authorsField ?? {})) if (on === true) (next[k].authorsField ??= authorsBlock())[flag] = true;
+  }
+  await at.save(next);
+  if (actions.some((k) => !ruleOf(now?.[k]))) await at.flag?.(true);
+}
+
+/** Reads the place of a rule until something of it is lost or its grace is over, counted from `since`. */
+async function awaitLoss(r: KeptRule, since: number): Promise<{ at: RightsAt; now: any; lost: string[] }> {
+  const at = await r.at(), left = () => r.graceMs - (Date.now() - since);
+  let now = await at.load(), lost = lostActions(r, now);
+  for (let i = 1; left() > 0 && (r.late || !lost.length); i++) {
+    await sleep(Math.min(500 * i, 2000, Math.max(left(), 1)));
+    now = await at.load(); lost = lostActions(r, now);
+  }
+  return { at, now, lost };
+}
+
+/** After an apply or a rollback: every rule is read until the stand has settled, and one that it opened or narrowed is written back - once
+ *  it READS so, never before - and read again. `notes` = the ones that did not come back. */
+async function keepRules(s: Stand, rules: KeptRule[]): Promise<{ rulesPutBack: string[]; notes: string[] }> {
+  const since = Date.now(), rulesPutBack: string[] = [], notes: string[] = [];
+  await Promise.all(rules.map(async (r) => {
+    const now = r.openStays ? "these are without the right now" : "open to everyone now";
+    try {
+      const { at, now: read, lost: gone } = await awaitLoss(r, since);
+      if (!gone.length) return;
+      const texts = ruleTexts(r, gone);
+      let lost = gone;
+      await writeRule(at, r.want, read, lost);
+      for (let i = 0; i < 24 && lost.length; i++) { await sleep(500); lost = lostActions(r, await at.load()); }
+      rulesPutBack.push(...texts.filter((_, i) => !lost.length || !ruleTexts(r, lost).includes(texts[i])));
+      if (lost.length) notes.push(`NOT put back, ${now} - rights_save it: ${ruleTexts(r, lost).join("; ")}`);
+    } catch (e: any) { notes.push(`NOT put back (${e.message}), maybe ${now} - rights_read, then rights_save it: ${ruleTexts(r).join("; ")}`); }
+  }));
+  return { rulesPutBack, notes };
+}
+
+/** Does the company still have this unit? A deleted one stays in the rights but is not listed. A name that finds nothing is checked against
+ *  the whole list; a list cut at its page limit proves nothing, so the unit counts as living. */
+async function unitLives(s: Stand, u: Unit, lists: Map<string, Promise<Unit[]>>): Promise<boolean> {
+  const list = (filter: string) => lists.get(filter) ?? lists.set(filter, orgUnits(s, filter)).get(filter)!;
+  const has = (units: Unit[]) => units.some((x) => unitKey(x) === unitKey(u));
+  if (u.name && has(await list(u.name))) return true;
+  const all = await list("");
+  return has(all) || all.length >= ORG_UNITS_MAX;
+}
+
+/** The archive's rule of a system field as the stand can hold it: units by the stand's ids (one under a conflict by type and name), only living ones. */
+async function standRule(s: Stand, after: any, conflicts: Map<string, boolean>, lists: Map<string, Promise<Unit[]>>) {
+  const want = structuredClone(after);
+  for (const k of closedActions(want)) {
+    const units = await Promise.all(((want[k].orgUnitRecordList ?? []) as Unit[]).map(async (u) => conflicts.has(u.id)
+      ? (await orgUnits(s, u.name)).find((x) => x.type === u.type && x.name === u.name) : (await unitLives(s, u, lists)) ? u : undefined));
+    want[k].orgUnitRecordList = units.filter(Boolean);
+  }
+  return want;
+}
+
+/** What is known of an import before its apply; `codes` = the BOs with a BO line and the menu items. */
+type ImportFacts = { data: any; errors: any[]; bos: any[]; codes: { bos: string[]; menus: string[] }; conflicts: any[]; records: any[]; rights: Map<string, ImportRights>; packages: Map<string, any[]>;
+  untouched: { code: string; fields: any[]; stand: any[] }[]; tabless: any[]; atRisk: KeptRule[]; notes: string[] };
+
+/** `lines` = the archive's DTO lines, when the caller has the file: only they tell whether a system field or a menu right is in it. */
+async function importErrors(s: Stand, importId: string): Promise<any[]> {
+  const errors: any[] = [];
+  let pageId: string | undefined;
+  for (let i = 0; i < 20; i++) {
+    const page = await s.call(IMP + "load-import-errors", pageId ? { importId, pageId } : { importId });
+    errors.push(...(page?.errorRecords ?? []).map((e: any) => clean({ ...e, id: undefined, importId: undefined })));
+    if (!page?.nextPageId || !page?.errorRecords?.length) break;
+    pageId = page.nextPageId;
+  }
+  return errors;
+}
+
+async function importFacts(s: Stand, importId: string, lines?: any[]): Promise<ImportFacts> {
+  const data = await s.call(IMP + "load-import-data", { importId });
+  const errors = await importErrors(s, importId);
+  const bos = await s.call(IMP + "load-import-bo-infos", {}, { importId });
+  const f: ImportFacts = { data, errors, bos, codes: { bos: [], menus: [] }, conflicts: await conflictRows(s, importId, data?.conflicts), records: [], rights: new Map(), packages: new Map(),
+    untouched: [], tabless: tablessFields(errors), atRisk: [], notes: [] };
+  if (data?.status !== "ANALYZED") return f;
+  f.records = await recordLines(s, importId);
+  const conflicts = new Map<string, boolean>(f.conflicts.map((c) => [String(c.archiveId ?? "").replace(/^[GPD]-/, ""), c.resolved]));
+  const lists = new Map<string, Promise<Unit[]>>();
+  const entry = (code: string, name: string) => f.rights.get(code) ?? f.rights.set(code, { name, by: new Set(), rows: [], wiped: [] }).get(code)!;
+  const recs: any[] = await Promise.all((bos ?? []).filter((b: any) => b.structTypes?.some((t: string) => ["STRUCTURE", "ACCESS_RIGHTS", "MENU"].includes(t)))
+    .map(async (b: any) => {
+      const r = await s.call(IMP + "load-import-bo-record", { importId, recordId: b.importRecordId }).catch((e: any) => ({ unread: e.message }));
+      return { ...r, name: r?.name ?? b.name, structTypes: b.structTypes };
+    }));
+  const codesOf = (type: string) => recs.filter((r) => r.structTypes.includes(type) && r.code).map((r) => r.code as string);
+  f.codes = { bos: codesOf("STRUCTURE"), menus: codesOf("MENU") };
+  await Promise.all(recs.filter((r) => !r.structTypes.includes("MENU")).map(async (r) => {
+    const line = r.structTypes.includes("ACCESS_RIGHTS"), rights = line ? entry(r.code ?? r.name, r.name) : undefined;
+    rights?.by.add("line");
+    if (r.unread) {
+      rights?.rows.push({ by: "line", does: "takes", text: `not readable (${r.unread}) - who loses what is unknown (UI-API §5 "Reading the rights diff")` });
+      f.notes.push(`${r.name}: the analysis record is not readable (${r.unread}) - the fields the archive lacks and the closed rules the apply opens are unknown`);
+      return;
+    }
+    const boId = r.oldBoName == null ? undefined : await s.call(BO_ + "load-bo-id-by-code", { boCode: r.code });
+    const fields: any[] | undefined = boId ? (await loadBo(s, boId)).formFields ?? [] : undefined;
+    const rows = line ? boRightsRows(r, fields, conflicts, archiveFields(lines, r.code)) : [];
+    await Promise.all(rows.filter((x) => x.does === "takes" && x.lost).map(async (x) => {
+      if (!(await unitLives(s, x.lost!, lists))) Object.assign(x, { does: "nothing", text: `${x.text} - deleted on this stand` });
+      else x.final ||= !hasLine(f.records, x.lost!.id);
+    }));
+    rights?.rows.push(...rows, ...(line && lines ? idleTabRules(lines, r.code) : []));
+    if (!r.structTypes.includes("STRUCTURE")) return;
+    if (fields && r.structureInfo?.untouchedFields?.length) f.untouched.push({ code: r.code, fields: r.structureInfo.untouchedFields, stand: fields });
+    f.atRisk.push(...await rulesAtRisk(s, r, boId, fields, lines, (after) => standRule(s, after, conflicts, lists)));
+  }));
+  f.atRisk.push(...await menuRulesAtRisk(s, recs, lines));
+  const created = recs.filter((r) => r.menuInfo?.menuItemState === "CREATE").map((r) => r.code as string);
+  for (const { code, name, rows } of await idleMenuRights(s, lines ?? [], created, conflicts, lists)) entry(`menu:${code}`, name).rows.push(...rows);
+  for (const r of f.atRisk) entry(r.key, r.what.replace(/^\S+ · /, "")).wiped.push(...ruleTexts(r, undefined, r.what).map((t) => t + unsure(r, lines)));
+  for (const [key, r] of f.rights) if (!key.startsWith("menu:")) r.name = recs.find((x) => x.code === key)?.name ?? r.name;
+  for (const p of await packageRights(s, importId)) {
+    f.packages.set(p.code, p.raw);
+    const e = entry(p.code, p.name); e.by.add("package"); e.rows.push(...p.rows);
+  }
+  return f;
+}
+
+const dtoOf = (l: any) => String(l["@class"] ?? "?").split(".").pop()!;
+const unitIdOf = (compositeId: string) => String(compositeId).slice(String(compositeId).indexOf("-") + 1);
+/** Does the archive have the unit line of this unit? Without it an apply drops the unit from every right, and a rollback does not give it back. */
+const hasLine = (records: any[], unitId: string) => records.some((r) => unitIdOf(r.compositeId) === unitId);
+/** The fields of the archive's BO line by the ids the stand gives them (`newId`). */
+const archiveFields = (lines: any[] | undefined, code: string): any[] =>
+  Object.entries<any>(lines?.find((l) => dtoOf(l) === "BoStructDto" && l.code === code)?.dynamicFields ?? {}).map(([key, x]) => ({ fieldId: x?.newId, code: key }));
+
+/** What of a menu line's rights the apply drops without a word (IMPORTS §5e): the whole accessGroup of a folder and one beside a lock that is not true; the
+ *  lock of a new item without an accessGroup; of the viewers a unit without its line, and one this stand does not have - a menu line raises no conflict
+ *  by itself, only a rights line of a BO in the same archive does. `created` = the codes of the items the stand does not have. */
+async function idleMenuRights(s: Stand, lines: any[], created: string[], conflicts: Map<string, boolean>, lists: Map<string, Promise<Unit[]>>) {
+  const TYPES: Record<string, string> = { G: "GROUP", P: "PERSON", D: "DEPARTMENT" }, records = lines.filter((l) => dtoOf(l) === "ExportStructInstanceDto");
+  const whole = (l: any): string => {
+    const folder = l.menuItemType === "GROUP", isNew = created.includes(l.menuItemCode), locked = l.chosenAccessRight === true;
+    const then = isNew ? ": open to everyone after the apply, rights_save closes it" : folder && locked ? ": it keeps the viewers it has" : "";
+    if (folder && l.accessGroup) return `the stand ignores the accessGroup of a folder (GROUP)${then}`;
+    if (!locked && l.accessGroup?.view?.denyAll) return `the stand ignores an accessGroup without chosenAccessRight true${then}`;
+    return locked && isNew && !l.accessGroup ? `the lock of a new item brings no viewers${then}` : "";
+  };
+  const dropped = async (key: string): Promise<string> => {
+    const id = key.replace(/^[GPD]-/, ""), type = TYPES[key[0]] ?? "unit";
+    const why = !hasLine(records, id) ? "no unit line in the archive" : conflicts.has(id) || (await unitLives(s, { type, id, name: "" }, lists)) ? ""
+      : "not on this stand, and a menu line alone raises no conflict to map it (a rights line of a BO in the archive does)";
+    return why && ` · ${type} ${id} - ${why}, the apply drops it`;
+  };
+  const all = await Promise.all(lines.filter((l) => dtoOf(l) === "MenuItemStructDto").map(async (l) => {
+    const why = whole(l), view = l.chosenAccessRight === true && l.accessGroup?.view?.denyAll ? l.accessGroup.view : undefined;
+    const texts = why ? [` - ${why}`] : (await Promise.all(((view?.orgUnitIds ?? []) as string[]).map(dropped))).filter(Boolean);
+    return { code: l.menuItemCode as string, name: l.menuItemName as string, rows: texts.map((t): RightsRow => ({ by: "line", does: "nothing", text: `MENU · ${l.menuItemName} · view${t}` })) };
+  }));
+  return all.filter((x) => x.rows.length);
+}
+
+/** The tab rules of a rights line, closing or opening, that the stand ignores without a word: they act only when the BO line carries the TAB_GROUP (IMPORTS §8). */
+function idleTabRules(lines: any[], code: string): RightsRow[] {
+  const bo = lines.find((l) => dtoOf(l) === "BoStructDto" && l.code === code), rights = lines.find((l) => dtoOf(l) === "AccessStructDto" && l.boCode === code);
+  return Object.entries<any>(rights?.fieldAccessStructMap ?? {}).filter(([group]) => !bo?.dynamicFields?.[group])
+    .flatMap(([group, x]) => Object.keys(x?.tabAccessStructMap ?? {})
+      .map((tab) => ({ by: "line", does: "nothing", text: `TAB · ${group}/${tab} · view - the archive has no BO line with the TAB_GROUP ${group}, the stand ignores the rule` })));
+}
+/** What the analysis cannot tell without the archive's lines. */
+const unsure = (r: KeptRule, lines?: any[]) => (lines ? "" : r.native ? " (if the BO line carries the field)" : r.folder ? " (if its line is not chosenAccessRight true)" : r.union ? " (if the item's line leaves them out)" : "");
+
+/** The closed tabs and system fields of a BO that its line rewrites (IMPORTS §8): a tab of a TAB_GROUP the line carries, unless the rights
+ *  line has a rule for it; a system field always, even with a rule in the rights line - so that rule, not the former one, must hold after. */
+async function rulesAtRisk(s: Stand, r: any, boId: string | undefined, fields: any[] | undefined, lines: any[] | undefined, onStand: (after: any) => Promise<any>): Promise<KeptRule[]> {
+  const info = r.accessRightsInfo ?? {}, tabRows: any[] = info.tabAccessRightsChange ?? [];
+  const groups = (r.structureInfo?.changedField ?? []).filter((f: any) => f.type === "TAB_GROUP").map((f: any) => f.fieldCode);
+  const line = lines?.find((l) => dtoOf(l) === "BoStructDto" && l.code === r.code), carries = (native: string) => !line || native in (line.nativeFields ?? {});
+  const rules = !boId ? [] : await boRules(s, r.code, boId, fields!, { native: (f) => carries(f.nativeFieldType),
+    tab: (g, t) => (g.code ? groups.includes(g.code) : groups.length > 0) && !tabRows.some((c) => c.tabGroupCode === (g.code ?? c.tabGroupCode) && (c.tabCode === t.code || c.tabName === t.label)) });
+  for (const c of (info.fieldAccessRightsChange ?? []).filter((x: any) => x.fieldArchetype === "NATIVE" && carries(x.fieldCode))) {
+    const old = rules.findIndex((x) => x.native === c.fieldCode), after = c.accessGroupChange?.after;
+    if (old >= 0) rules.splice(old, 1);
+    if (!closedActions(after).length) continue; // the archive opens it on purpose
+    rules.push({ key: r.code, id: fields?.find((f) => f.nativeFieldType === c.fieldCode)?.fieldId, what: `FIELD · ${c.fieldName ?? c.fieldCode}`, native: c.fieldCode, want: await onStand(after), fields: [...(fields ?? []), ...archiveFields(lines, r.code)], graceMs: SETTLE_MS, late: old < 0,
+      at: async () => {
+        const id = boId ?? await s.call(BO_ + "load-bo-id-by-code", { boCode: r.code }), now = (await loadBo(s, id)).formFields ?? [];
+        const field = now.find((f: any) => f.nativeFieldType === c.fieldCode);
+        if (!field) throw new Error(`${r.code} has no system field ${c.fieldCode}`);
+        return fieldAt(s, id, now, field);
+      } });
+  }
+  return rules;
+}
+
+/** The closed menu items the import updates: a line whose chosenAccessRight is not true opens the item to everyone, one with `true` and an
+ *  accessGroup leaves it to that group's viewers - a folder keeps its own -, and the analysis shows neither (IMPORTS §5e). With the archive's lines
+ *  an item that keeps every former subject is left out. */
+async function menuRulesAtRisk(s: Stand, recs: any[], lines?: any[]): Promise<KeptRule[]> {
+  const rules = await menuRules(s, recs.filter((r) => r.structTypes.includes("MENU") && r.menuInfo?.menuItemState === "UPDATE").map((r) => r.code));
+  if (!lines) return rules;
+  const records = lines.filter((l) => dtoOf(l) === "ExportStructInstanceDto");
+  return rules.filter((r) => {
+    const line = lines.find((l) => dtoOf(l) === "MenuItemStructDto" && `menu:${l.menuItemCode}` === r.key), view = line?.accessGroup?.view, had = r.want.view;
+    if (line?.chosenAccessRight !== true) return true;
+    if (r.folder || !line.accessGroup) return false; // the item keeps its viewers
+    if (!view?.denyAll) return true;
+    const units = (view.orgUnitIds ?? []).map((id: string) => id.replace(/^[GPD]-/, "")).filter((id: string) => hasLine(records, id));
+    return !(had.orgUnitRecordList ?? []).every((u: Unit) => units.includes(u.id)) || (had.participants && !view.participants)
+      || Object.entries(had.authorsField ?? {}).some(([k, on]) => on === true && !view.authorsField?.[k.replace(/^accessFor(.)/, (_, c) => c.toLowerCase())]);
+  });
+}
+
+/** Fields the import leaves out because the stand lacks their tab (the analysis error FIELD_TAB_NOT_FOUND), with the tabs to choose from. */
+const tablessFields = (errors: any[]) => errors.filter((e) => e.errorType === "FIELD_TAB_NOT_FOUND").map((e) => ({ errorId: e.errorId,
+  field: `${e.ownerBoInfo?.code}.${e.newFieldInfo?.fieldCode}`, name: e.newFieldInfo?.fieldName, archiveTab: `${e.tabGroupCode}/${e.tabCode}`,
+  mode: e.tabApplyMode ?? "SKIP", chosen: e.selectedTabCode ? `${e.selectedTabGroupCode}/${e.selectedTabCode}` : undefined,
+  tabs: (e.availableTabs ?? []).map((t: any) => ({ tab: `${t.tabGroupCode}/${t.tabCode}`, name: [t.tabGroupName, t.tabName].filter(Boolean).join(" / ") })) }));
+
+/** Unit lines that count as new records because their sources lack ACCESS_RIGHTS / SETTINGS (IMPORTS §8 «Unit lines»): who they are on this stand. */
+async function unitLineNotes(s: Stand, lines: any[]): Promise<string[]> {
+  const TYPES: Record<string, string> = { PERSON: "PERSON", PERSON_GROUP: "GROUP", DEPARTMENT: "DEPARTMENT", Person: "PERSON", PersonGroup: "GROUP", Department: "DEPARTMENT" };
+  const risky = lines.filter((l) => dtoOf(l) === "ExportStructInstanceDto" && TYPES[l.kind ?? l.boCode]
+    && !(l.sources ?? []).some((x: any) => ["ACCESS_RIGHTS", "SETTINGS"].includes(x.sourceType)));
+  if (!risky.length) return [];
+  const all = await orgUnits(s, "");
+  return risky.map((l) => {
+    const type = TYPES[l.kind ?? l.boCode], id = unitIdOf(l.compositeId), u = all.find((x) => x.type === type && x.id === id);
+    return u ? `unit line of the living ${type} "${u.name}" (${id}) has no source ACCESS_RIGHTS: the apply writes the archive's values over it, and a rollback DELETES it (a deleted user cannot log in) - add {"sourceType":"ACCESS_RIGHTS"} to its sources (IMPORTS §8 "Unit lines")`
+      : `unit line ${l.compositeId} (${type}) has no source ACCESS_RIGHTS and this stand lists no such unit: the apply CREATES it (IMPORTS §8 "Unit lines")`;
+  });
+}
+
+const rightsOut = (rights: Map<string, ImportRights>) => Object.fromEntries([...rights].map(([code, r]) => {
+  const of = (does: string) => r.rows.filter((x) => x.does === does).map((x) => x.text + (x.final ? NOT_BACK : ""));
+  return [code, clean({ name: r.name, by: [...r.by].join(" + ") || undefined, takes: of("takes"), adds: of("adds"), nothing: of("nothing"), wiped: r.wiped })];
+}));
+
+/** A field to delete takes the menu item whose kanban is by it along, and no rollback brings that item back (UI-API §5). */
+async function kanbanItems(s: Stand, fields: { bo: string; code: string; fieldId?: string }[]): Promise<{ item: string; field: string }[]> {
+  if (!fields.length) return [];
+  return (await menuTree(s)).flatMap((m) => fields.filter((f) => f.fieldId && m.boPages?.isKanbanEnabled && m.boPages.kanbanFieldId === f.fieldId)
+    .map((f) => ({ item: m.displayName, field: `${f.bo}.${f.code}` })));
+}
+
+async function importReport(s: Stand, importId: string, lines?: any[]) {
+  const f = await importFacts(s, importId, lines);
+  const kanban = await kanbanItems(s, f.untouched.flatMap((u) => u.fields.filter((x) => x.type === "DROPDOWN_SINGLE")
+    .map((x) => ({ bo: u.code, code: x.fieldCode, fieldId: u.stand.find((y) => y.code === x.fieldCode)?.fieldId }))));
+  const notes = [
+    ...f.records.filter((r) => r.mode === "UPSERT" && r.existsOnTarget !== undefined).map((r) =>
+      `record line ${r.bo} «${r.name}» is «Обновить поля» (UPSERT): the apply overwrites the existing or conflict-mapped record with the archive's — a user's e-mail is the login (IMPORTS §8)`),
+    ...(lines && f.data?.status === "ANALYZED" ? await unitLineNotes(s, lines) : []),
+    ...kanban.map((k) => `the menu item "${k.item}" is a kanban by ${k.field}: deleting the field (deleteFields) deletes the item too, and no rollback brings it back`),
+    ...f.notes,
+  ];
+  return { importId, status: f.data?.status, error: cut(f.data?.error), conflicts: f.conflicts, errors: f.errors, bos: f.bos,
+    ...(f.records.length ? { records: f.records } : {}), ...(f.rights.size ? { rights: rightsOut(f.rights) } : {}),
+    ...(f.untouched.length ? { untouchedFields: Object.fromEntries(f.untouched.map((u) => [u.code, u.fields.map(untouchedName)])) } : {}),
+    ...(f.tabless.length ? { fieldTabs: f.tabless.map(({ errorId, ...x }) => clean(x)) } : {}), ...(notes.length ? { notes } : {}) };
+}
+const untouchedName = (x: any) => x.fieldCode + (x.type === "TAB_GROUP" ? " (TAB_GROUP)" : "") + (x.mode === "DELETE" ? " - marked DELETE" : "");
+
 /** Upload + insert + analyze (R3 steps 1-4): the import stays ANALYZED, nothing is written. */
 async function analyzeFile(s: Stand, file: string) {
-  const state = await s.call("import-structure/load-import-state");
+  const state = await s.call(IMP + "load-import-state");
   if (state?.importExists) throw new Error(`an import is already open: importId ${state.importId} (${state.fileName}) — import_apply or import_cancel it first`);
   let fileName = basename(file);
   if (!/\.mybpm(\.zip)?$/.test(fileName)) fileName += ".mybpm.zip";
-  const importId = await s.upload("import-structure/import-file", readFileSync(file), fileName);
-  await waitProcess(s, await s.call("import-structure/insert-file-data", { importId }));
-  await waitProcess(s, await s.call("import-structure/analyze-file-data", { importId }));
-  return importReport(s, importId);
+  const importId = await s.upload(IMP + "import-file", readFileSync(file), fileName);
+  await waitProcess(s, await s.call(IMP + "insert-file-data", { importId }));
+  await waitProcess(s, await s.call(IMP + "analyze-file-data", { importId }));
+  return importReport(s, importId, archiveLines(file));
+}
+
+/** What the user has to decide before the apply, in one line per question. */
+function analyzedNext(r: any): string {
+  const asks = [
+    r.conflicts.some((c: any) => !c.resolved) && "conflicts: show the user each unit and its candidates, ask which existing unit it maps onto (the unit stays as it is; its record line must stay «Только создание»: «Обновить поля» overwrites it, a user's e-mail = login included); then import_apply with resolve, or import_cancel",
+    Object.values<any>(r.rights ?? {}).some((x) => x.takes) && "rights.*.takes: the apply takes these rights away - show the user who loses what and ask which rightsMode import_apply gets; without one it refuses",
+    r.fieldTabs && "fieldTabs: these fields are NOT imported unless import_apply gets fieldTabs - ask the user which tab each goes on",
+  ].filter(Boolean);
+  return asks.length ? asks.join(" | ") : "read errors + bos; then import_apply (asks the user) or import_cancel";
 }
 
 /** `resolve` = {conflictId: unit id | its shown text} → resolve-conflicts; any conflict left open refuses. */
 async function resolveConflicts(s: Stand, importId: string, resolve: Record<string, string> = {}) {
-  const data = await s.call("import-structure/load-import-data", { importId });
+  const data = await s.call(IMP + "load-import-data", { importId });
   const rows = await conflictRows(s, importId, data?.conflicts);
   const body: any[] = [];
   for (const [conflictId, key] of Object.entries(resolve)) {
@@ -702,22 +1125,258 @@ async function resolveConflicts(s: Stand, importId: string, resolve: Record<stri
     body.push({ conflictId, selectInstance: { selectedBoiId: hit.id } });
   }
   if (body.length) await s.call(CF_ + "resolve-conflicts", { importId }, body);
-  const open = (await conflictRows(s, importId, (await s.call("import-structure/load-import-data", { importId }))?.conflicts)).filter((r) => !r.resolved);
+  const open = (await conflictRows(s, importId, (await s.call(IMP + "load-import-data", { importId }))?.conflicts)).filter((r) => !r.resolved);
   if (open.length) throw new Error(`conflicts still open — the stand refuses the apply until each is mapped onto an existing unit; pass resolve {conflictId: unit id} (the chosen unit stays as it is while its record line is «Только создание», the default): ${JSON.stringify(open).slice(0, 1500)}`);
 }
 
-/** Description + apply-import, waited for (R3 steps 5-7). */
-async function applyImport(s: Stand, importId: string, description: string, resolve?: Record<string, string>) {
+const RIGHTS_MODES = ["CREATE_ONLY", "UPSERT", "IGNORE"];
+
+/** The mode of each BO's rights by the argument `rightsMode`; refuses a code or a mode that does not exist, a mode the stand cannot carry
+ *  out (it has none for an ordinary rights line), and an import that takes rights away without one. */
+function rightsModes(f: ImportFacts, want: unknown): (code: string) => string | undefined {
+  const all = typeof want === "string" ? want : undefined, per: Record<string, unknown> = want && typeof want === "object" ? want as any : {};
+  for (const m of [...(all === undefined ? [] : [all]), ...Object.values(per)])
+    if (!RIGHTS_MODES.includes(m as string)) throw new Error(`rightsMode: "${m}" is no mode - ${RIGHTS_MODES.join(", ")}`);
+  const strange = Object.keys(per).filter((code) => !f.rights.has(code));
+  if (strange.length) throw new Error(`rightsMode: ${strange.join(", ")} not among the rights of this import (the stand would answer 200 and do nothing) - ${[...f.rights.keys()].join(", ") || "it has none"}`);
+  const modeOf = (code: string) => (per[code] as string | undefined) ?? all;
+  const rowsOf = (r: ImportRights, by: string, ...does: string[]) => r.rows.filter((x) => x.by === by && does.includes(x.does)).map((x) => x.text);
+  const cannot = [...f.rights].flatMap(([code, r]) => {
+    const bad = modeOf(code) === "CREATE_ONLY" ? rowsOf(r, "line", "takes") : modeOf(code) === "IGNORE" ? rowsOf(r, "line", "takes", "adds") : [];
+    return bad.length ? [`${code}: ${bad.join("; ")}`] : [];
+  });
+  if (cannot.length) throw new Error(`rightsMode: the stand has no such mode for an ordinary rights line (AccessStructDto), it applies the line exactly as written (UPSERT). Name everyone who must keep the right in the line, with their unit lines, or drop the line from the archive: ${cut(cannot.join(" | "), 2500)}`);
+  const takes = [...f.rights].flatMap(([code, r]) => {
+    const t = modeOf(code) ? [] : r.rows.filter((x) => x.does === "takes");
+    return t.length ? [`${code} (${[...r.by].join(" + ")}): ${t.map((x) => x.text + (x.final ? NOT_BACK : "")).join("; ")}`] : [];
+  });
+  if (takes.length) throw new Error(`rights would be taken away - nothing is applied, the import stays ANALYZED. Show the user who loses what and ask, then pass rightsMode: UPSERT = exactly as in the archive (takes them away); CREATE_ONLY = only add, IGNORE = leave the rights alone - these two only for a package of rights: in an ordinary rights line (line) name everyone who must keep the right, or drop the line. One value for all or {"<code>": mode}. ${cut(takes.join(" | "), 3000)}`);
+  return modeOf;
+}
+
+/** Sets the mode of the rights of a package, BO by BO, and reads the rows back; the rights as they will be applied. */
+async function setPackageModes(s: Stand, importId: string, f: ImportFacts, modeOf: (code: string) => string | undefined) {
+  const codes = [...f.packages.keys()].filter((code) => modeOf(code));
+  if (!codes.length) return;
+  for (const boCode of codes) await s.call(IMP + "save-import-holder-access-mode-for-bo", { importId, boCode, applyMode: modeOf(boCode) });
+  for (const p of await packageRights(s, importId)) {
+    const off = p.raw.filter((r) => codes.includes(p.code) && !r.holderMissing && !r.anchorMissing && r.applyMode !== modeOf(p.code));
+    if (off.length) throw new Error(`rightsMode ${modeOf(p.code)} did not hold for ${p.code}, nothing is applied: ${off.map((r) => `${r.name} = ${r.applyMode}`).join("; ").slice(0, 800)}`);
+    const e = f.rights.get(p.code)!;
+    e.rows = [...e.rows.filter((x) => x.by !== "package"), ...p.rows];
+  }
+}
+
+/** `deleteFields` {<BO code>: [field code]} against the fields the archive lacks; nothing is written yet. */
+function fieldsToDelete(f: ImportFacts, want: Record<string, string[]> = {}) {
+  const list = (u: ImportFacts["untouched"][0]) => u.fields.map((x) => x.fieldCode).join(", ");
+  for (const code of Object.keys(want))
+    if (!f.untouched.some((u) => u.code === code)) throw new Error(`deleteFields: ${code} is no BO of this import with fields the archive lacks (${f.untouched.map((u) => u.code).join(", ") || "none"})`);
+  return f.untouched.map((u) => {
+    const marked = u.fields.filter((x) => x.mode === "DELETE").map((x) => x.fieldCode);
+    if (!want[u.code] && marked.length) throw new Error(`deleteFields: ${u.code} has fields marked "Удалить" on the stand and not named here: ${marked.join(", ")} - name them to delete them, or pass {"${u.code}": []} to keep them`);
+    const hit = (want[u.code] ?? []).map((k) => {
+      const x = u.fields.find((y) => y.fieldCode === k) ?? u.fields.find((y) => y.fieldName === k);
+      if (!x) throw new Error(`deleteFields.${u.code}: "${k}" is not among the fields the archive lacks: ${list(u)}`);
+      return x;
+    });
+    for (const g of hit.filter((x) => x.type === "TAB_GROUP")) {
+      const tabs = (u.stand.find((x) => x.type === "TAB_GROUP" && x.code === g.fieldCode)?.tabs ?? []).map((t: any) => t.id);
+      const left = u.stand.filter((x) => tabs.includes(x.tabId) && !hit.some((h) => h.fieldCode === x.code));
+      if (left.length) throw new Error(`deleteFields.${u.code}: the tab group ${g.fieldCode} would go alone and leave the fields of its tabs on the BO but off the form: ${left.map(nameOf).join(", ")} - name them too (the ones the archive lacks: ${list(u)}) or leave the group`);
+    }
+    return { code: u.code, all: u.fields, fields: hit.map((x) => ({ bo: u.code, code: x.fieldCode as string, fieldId: u.stand.find((y) => y.code === x.fieldCode)?.fieldId as string | undefined })) };
+  });
+}
+
+/** Marks exactly these fields for deletion and reads the marks back. */
+async function setFieldModes(s: Stand, importId: string, f: ImportFacts, del: ReturnType<typeof fieldsToDelete>) {
+  const changed = del.map((d) => ({ ...d, set: d.all.flatMap((x) => {
+    const mode = d.fields.some((y) => y.code === x.fieldCode) ? "DELETE" : "KEEP";
+    return mode === (x.mode ?? "KEEP") ? [] : [{ fieldCode: x.fieldCode, mode }];
+  }) })).filter((d) => d.set.length);
+  for (const d of changed) for (const x of d.set) await s.call(IMP + "save-import-field-deletion-mode", { importId, boCode: d.code, ...x });
+  if (!changed.length) return;
+  const now = (await importFacts(s, importId)).untouched;
+  const off = changed.flatMap((d) => d.set.filter((x) => (now.find((u) => u.code === d.code)?.fields.find((y) => y.fieldCode === x.fieldCode)?.mode ?? "KEEP") !== x.mode).map((x) => `${d.code}.${x.fieldCode}`));
+  if (off.length) throw new Error(`deleteFields: the stand did not take the mark of ${off.join(", ")}, nothing is applied`);
+}
+
+/** `fieldTabs` {"<BO code>.<field code>": "SKIP" | "CREATE" | "<tab group code>/<tab code>"} against the fields without a tab; nothing is written yet. */
+function tabChoices(f: ImportFacts, want: Record<string, string> = {}) {
+  return Object.entries(want).map(([field, to]) => {
+    const x = f.tabless.find((t) => t.field === field);
+    if (!x) throw new Error(`fieldTabs: ${field} is no field of this import whose tab the stand lacks (${f.tabless.map((t) => t.field).join(", ") || "none"})`);
+    if (to === "SKIP" || to === "CREATE") return { ...x, set: { applyMode: to } };
+    if (!x.tabs.some((t: any) => t.tab === to)) throw new Error(`fieldTabs.${field}: "${to}" - pass SKIP, CREATE or one of ${x.tabs.map((t: any) => t.tab).join(", ") || "(this BO has no tabs)"}`);
+    const [selectedTabGroupCode, selectedTabCode] = to.split("/");
+    return { ...x, set: { applyMode: "USE_EXISTING", selectedTabGroupCode, selectedTabCode } };
+  });
+}
+
+/** Description + apply-import, waited for (R3 steps 5-7). Every decision is checked before the first one is written: the stand keeps a
+ *  mode, so one set by a call that then refuses would act in the next apply. */
+async function applyImport(s: Stand, importId: string, a: { description: string; resolve?: Record<string, string>; rightsMode?: unknown;
+  deleteFields?: Record<string, string[]>; fieldTabs?: Record<string, string> }) {
   // without a description apply-import answers DESCRIPTION_ERROR and starts no process (UI-API trap 82)
-  if (!String(description ?? "").trim()) throw new Error("description is empty — the stand would answer DESCRIPTION_ERROR and apply nothing");
-  await resolveConflicts(s, importId, resolve);
-  await s.call("import-structure/save-import-description", { importId, value: description });
+  if (!String(a.description ?? "").trim()) throw new Error("description is empty — the stand would answer DESCRIPTION_ERROR and apply nothing");
+  await resolveConflicts(s, importId, a.resolve);
+  const f = await importFacts(s, importId);
+  const del = fieldsToDelete(f, a.deleteFields), choices = tabChoices(f, a.fieldTabs), modeOf = rightsModes(f, a.rightsMode);
+  const deleted = del.flatMap((d) => d.fields), kanban = await kanbanItems(s, deleted);
+  const marked = await openLocks(s, f.codes.bos, f.codes.menus, "apply"); // a lock over an open place of before is not this import's doing
+  await setFieldModes(s, importId, f, del);
+  for (const c of choices) await s.call(IMP + "save-import-tab-resolution", { importId, errorId: c.errorId, ...c.set });
+  const tabless = choices.length ? tablessFields((await importFacts(s, importId)).errors) : f.tabless;
+  const off = choices.filter((c) => tabless.find((t) => t.field === c.field)?.mode !== c.set.applyMode);
+  if (off.length) throw new Error(`fieldTabs: the stand did not take the choice for ${off.map((c) => c.field).join(", ")}, nothing is applied`);
+  await setPackageModes(s, importId, f, modeOf);
+  await s.call(IMP + "save-import-description", { importId, value: a.description });
   const processId = await s.call("v2/process-indicator/pre-create-process");
-  const applied = await s.call("import-structure/apply-import", { importId, processId });
+  const applied = await s.call(IMP + "apply-import", { importId, processId });
   if (applied?.type && applied.type !== "APPLIED") throw new Error(`apply-import answered ${applied.type} — nothing was applied, the import stays ANALYZED`);
-  const st = await waitProcess(s, processId);
-  const data = await s.call("import-structure/load-import-data", { importId });
-  return { importId, applied, process: { label: st?.label, percentage: st?.percentage }, status: data?.status, error: cut(data?.error), log: await logRow(s, importId) };
+  const st = await waitProcess(s, processId).catch((e: any) => { throw new Error(e.message + openedWarning(f.atRisk)); });
+  // with UPSERT the archive's word on tabs and menu items stands; a system field never keeps its rule by itself (IMPORTS §8)
+  const asWritten = f.atRisk.filter((r) => !r.native && modeOf(r.key) === "UPSERT");
+  const kept = await keepRules(s, f.atRisk.filter((r) => !asWritten.includes(r)));
+  const written = await Promise.all(asWritten.map(async (r) => ({ r, now: await (await r.at()).load() })));
+  // a rollback leaves a tab and a folder open; a menu item with a BO it closes again, but only for the viewers with a unit line in the archive (IMPORTS §5e, §8)
+  const noLine = (r: KeptRule) => ((r.want.view?.orgUnitRecordList ?? []) as Unit[]).filter((u) => !hasLine(f.records, u.id)).map((u) => u.name);
+  const final = (r: KeptRule) => !r.union || r.folder ? NOT_BACK : noLine(r).length ? ` (a rollback does not give it back to ${noLine(r).join(", ")})` : "";
+  const opened = written.flatMap(({ r, now }) => ruleTexts(r, lostActions({ ...r, union: false }, now)).map((t) => t + final(r)));
+  const byId = (p: Place | KeptRule) => `${p.key}/${p.id ?? p.what}`, named = new Set([...marked, ...f.atRisk].map(byId)), lockNotes: string[] = [];
+  const bare = await openLocks(s, f.codes.bos, f.codes.menus, "apply").catch((e: any) => { lockNotes.push(`the locks are not read (${e.message}): a tab, a field or a menu item may be open to everyone though the archive locks it - bo_read, rights_read`); return [] as Place[]; });
+  opened.push(...capped(bare.filter((p) => !named.has(byId(p)) && !named.has(`${p.key}/${p.what}`)).map((p) => `${placed(p)} - its lock came without a closed rule: open to everyone`)));
+  // who lost a menu item is known only now: the analysis does not show what its line does to the rights
+  for (const { r, now } of written) f.rights.get(r.key)!.rows.push(...lostSubjects(r, now).map(({ text, unit }): RightsRow => ({ by: "line", does: "takes", text, final: !!unit && !hasLine(f.records, unit.id) })));
+  const data = await s.call(IMP + "load-import-data", { importId });
+  const notes = [
+    ...kept.notes, ...lockNotes,
+    ...kanban.map((k) => `the menu item "${k.item}" was the kanban of the deleted field ${k.field} and went with it; a rollback brings the field back, not the item - menu_save makes it anew`),
+    ...(a.rightsMode !== undefined && !f.rights.size ? ["rightsMode had nothing to act on: this import changes no rights"] : []),
+    ...(kept.rulesPutBack.some((t) => t.startsWith("MENU")) ? ["a menu item keeps its former viewers beside the archive's; to open it or to take someone off: rights_save menu:<code>, or rightsMode UPSERT for menu:<code>"] : []),
+  ];
+  return clean({ importId, applied, process: { label: st?.label, percentage: st?.percentage }, status: data?.status, error: cut(data?.error),
+    rights: f.rights.size ? rightsOut(f.rights) : undefined, rulesPutBack: kept.rulesPutBack, opened,
+    deletedFields: deleted.map((d) => `${d.bo}.${d.code}`),
+    notImported: tabless.filter((t) => t.mode === "SKIP").map((t) => `${t.field} - the stand has no tab ${t.archiveTab}; import it again with fieldTabs (CREATE${t.tabs.map((x: any) => `, ${x.tab}`).join("")})`),
+    notes, log: await logRow(s, importId) });
+}
+const openedWarning = (rules: KeptRule[]) => rules.length ? `; closed rules it may have opened to everyone or taken units from - read them (rights_read) once it is over: ${rules.flatMap((r) => ruleTexts(r)).join("; ").slice(0, 1500)}` : "";
+
+/** The users, groups and departments a rollback would delete: a unit line without the source ACCESS_RIGHTS counts as created by the import,
+ *  also when the unit was on the stand before (IMPORTS §8 «Unit lines»). */
+async function unitsRolledBack(s: Stand, preview: any): Promise<{ type: string; id: string; name: string; boId: string }[]> {
+  const rows = (preview?.deleteItems ?? []).filter((x: any) => x.entityKind === "BOI");
+  if (!rows.length) return [];
+  const types: [string, string][] = [["PERSON", "PERSON"], ["PERSON_GROUP", "GROUP"], ["DEPARTMENT", "DEPARTMENT"]];
+  const boIds = new Map(await Promise.all(types.map(async ([kind, type]) => [await s.call(BO_ + "load-bo-id-by-kind", { kind }).catch(() => null), type] as [string, string])));
+  const units = rows.filter((x: any) => boIds.has(x.parentId)), all: Unit[] = units.length ? await orgUnits(s, "") : [];
+  return units.map((x: any) => ({ type: boIds.get(x.parentId)!, id: x.code, boId: x.parentId, name: all.find((u) => u.id === x.code)?.name ?? "(not listed)" }));
+}
+
+/** A BO or a menu item a rollback restores, and which of its lines it undoes: `structure` = the BO line, `rights` = the rights line (a server that does not say: both). */
+type Restored = { code: string; menu: boolean; structure: boolean; rights: boolean };
+const PACKAGED = "holder-access:"; // a right of a package stands in the preview by itself and comes back exactly
+const restoredItems = (preview: any): Restored[] => (preview?.restoreItems ?? []).filter((x: any) => x.category !== "SETTINGS" && !x.entityKind && !String(x.code).startsWith(PACKAGED))
+  .map((x: any) => ({ code: String(x.code).replace(/#[A-Z_]+$/, ""), menu: x.category === "MENU",
+    structure: x.structTypes?.includes("STRUCTURE") ?? true, rights: x.structTypes?.includes("ACCESS_RIGHTS") ?? true }));
+
+/** The closed rules, as they stand now, that a rollback changes without a word (IMPORTS §8). `opened`: undoing a BO line it opens the BO's tabs and
+ *  system fields, also the ones closed after the apply. `narrowed`: a rule it writes back loses every unit without a unit line in the archive -
+ *  the view of a menu item with a BO (a folder keeps its viewers) and, undoing a rights line, the BO's own actions and fields, also a field that line never named. */
+async function rulesRolledBack(s: Stand, items: Restored[]): Promise<{ opened: KeptRule[]; narrowed: KeptRule[] }> {
+  const bos = await Promise.all(items.filter((x) => !x.menu).map(async ({ code, structure, rights }) => {
+    const boId = await s.call(BO_ + "load-bo-id-by-code", { boCode: code }).catch(() => null);
+    if (!boId) return { opened: [], narrowed: [] };
+    const bo = await loadBo(s, boId), fields: any[] = bo.formFields ?? [];
+    // a widget has no rule of its own; a system field is opened with the BO line, narrowed without it
+    const own = [boPlace(s, code, boId, bo),
+      ...fields.filter((f) => !f.widgetType && !(f.nativeFieldType && structure)).map((f) => fieldPlace(s, code, boId, fields, f))];
+    const [opened, narrowed] = await Promise.all([structure ? boRules(s, code, boId, fields) : [], rights ? closedRules(fields, own) : []]);
+    return { opened, narrowed };
+  }));
+  return { opened: bos.flatMap((b) => b.opened), narrowed: [...bos.flatMap((b) => b.narrowed), ...await menuRules(s, items.filter((x) => x.menu).map((x) => x.code), (m) => !isFolder(m))] };
+}
+
+/** Those of the narrowed rules' units that the rollback takes out, as rules to write back. An apply drops a unit without a line, so one that
+ *  stands now did not come with the import: it goes `back`. Uncertain (`ask`) for a kind of unit that a conflict was mapped onto - the chosen
+ *  one has no line either, and the stand does not name it -, beside a package of rights, whose holders have no lines, and when the lines are not readable. */
+async function unitsNarrowed(s: Stand, importId: string, preview: any, rules: KeptRule[]): Promise<{ back: KeptRule[]; ask: KeptRule[] }> {
+  if (!rules.length) return { back: [], ask: [] };
+  const [records, data] = await Promise.all([recordLines(s, importId, true).catch(() => undefined), s.call(IMP + "load-import-data", { importId })]);
+  const mapped = new Set(Object.values<any>(data?.conflicts ?? {}).filter((c) => c?.isResolved).map((c) => c.selectInstance?.exportedOrgUnitType));
+  const packaged = (preview?.restoreItems ?? []).some((x: any) => String(x.code).startsWith(PACKAGED)), sure = (u: Unit) => !!records && !packaged && !mapped.has(u.type);
+  const only = (r: KeptRule, pick: (u: Unit) => boolean): KeptRule[] => {
+    const want = Object.fromEntries(closedActions(r.want).flatMap((k) => {
+      const units = ((r.want[k].orgUnitRecordList ?? []) as Unit[]).filter((u) => !hasLine(records ?? [], u.id) && pick(u));
+      return units.length ? [[k, { ...r.want[k], participants: false, authorsField: authorsBlock(), fromFields: {}, orgUnitRecordList: units }]] : [];
+    }));
+    return Object.keys(want).length ? [{ ...r, want, union: true, openStays: true, graceMs: SETTLE_MS }] : [];
+  };
+  return { back: rules.flatMap((r) => only(r, sure)), ask: rules.flatMap((r) => only(r, (u) => !sure(u))) };
+}
+
+/** The rules of tabs and system fields that the rights lines of an import set, as they stand now: a rollback does not return them to what they were
+ *  before the import, and the stand no longer knows that (its diff is read live). `codes` = the BOs the rollback restores. */
+async function rulesNotUndone(s: Stand, importId: string, codes: string[]): Promise<string[]> {
+  const bos: any[] = await s.call(IMP + "load-import-bo-infos", {}, { importId }) ?? [];
+  const texts = await Promise.all(bos.filter((b) => ["STRUCTURE", "ACCESS_RIGHTS"].every((t) => b.structTypes?.includes(t))).map(async (b) => {
+    const r = await s.call(IMP + "load-import-bo-record", { importId, recordId: b.importRecordId }).catch((e: any) => ({ unread: e.message }));
+    if (r.unread) return [`${b.name}: not readable (${r.unread})`];
+    if (!codes.includes(r.code)) return [];
+    const info = r.accessRightsInfo ?? {}, places: [string, any][] = [...(info.tabAccessRightsChange ?? []).map((c: any) => [`TAB · ${c.tabName ?? c.tabCode}`, c]),
+      ...(info.fieldAccessRightsChange ?? []).filter((c: any) => c.fieldArchetype === "NATIVE").map((c: any) => [`FIELD · ${c.fieldName ?? c.fieldCode}`, c])];
+    return places.flatMap(([what, c]) => {
+      const { before: now, after } = c.accessGroupChange ?? {};
+      return BO_ACTIONS.filter((k) => ruleOf(now?.[k]) || ruleOf(after?.[k])).map((k) => { const rule = ruleOf(now?.[k]); return `${r.code}: ${what} · ${k} · ${rule ? holders(rule) : "everyone"}`; });
+    });
+  }));
+  return texts.flat();
+}
+
+/** The TAB_GROUPs that fieldTabs CREATE made in the BOs a rollback restores: it takes the fields away and leaves the group on the form (UI-API §5). */
+async function tabGroupsLeft(s: Stand, importId: string, codes: string[]): Promise<string[]> {
+  const made = new Map((await importErrors(s, importId)).filter((e) => e.errorType === "FIELD_TAB_NOT_FOUND" && e.tabApplyMode === "CREATE" && codes.includes(e.ownerBoInfo?.code))
+    .map((e) => [`${e.ownerBoInfo.code}/${e.tabGroupCode}`, { bo: e.ownerBoInfo.code as string, group: e.tabGroupCode as string }]));
+  const left = await Promise.all([...made.values()].map(async ({ bo, group }) => {
+    const boId = await s.call(BO_ + "load-bo-id-by-code", { boCode: bo }).catch(() => null);
+    const field = boId && ((await loadBo(s, boId)).formFields ?? []).find((f: any) => f.code === group);
+    return field ? [`${bo}: the TAB_GROUP ${group} that fieldTabs CREATE made stays on the form - bo_fields_save {"code":"${bo}","delete":["${field.fieldId}"]} takes it off`] : [];
+  }));
+  return left.flat();
+}
+
+async function rollbackImport(s: Stand, importId: string, a: { confirm?: boolean; deleteUnits?: boolean }) {
+  const preview = await s.call(IMP + "load-import-rollback-preview", { importId });
+  const units = await unitsRolledBack(s, preview);
+  const deletes = units.map((u) => `${u.type} "${u.name}" (${u.id})`).join(", ");
+  const back = () => [...new Set(units.map((u) => u.boId))].map((boId) => `stand_call v2/business-object-instance/restore-bo-instance {"businessObjectId":"${boId}","boInstanceId":${JSON.stringify(units.filter((u) => u.boId === boId).map((u) => u.id))}}`).join("; ");
+  const items = preview?.canRollback ? restoredItems(preview) : [], codes = items.filter((x) => !x.menu).map((x) => x.code);
+  const [setByLine, groups] = items.length ? await Promise.all([rulesNotUndone(s, importId, codes), tabGroupsLeft(s, importId, codes)]) : [[], []];
+  const lockNotes: string[] = [];
+  /** `notUndone`: the rules the import set, and the ones it lost by the locks as they stand now - before the rollback a lock may be the archive's own, after it is the former one. */
+  const notUndone = async (more: string[], why: string) => {
+    const bare = await openLocks(s, items.filter((x) => !x.menu && x.structure).map((x) => x.code), items.filter((x) => x.menu).map((x) => x.code), "rollback")
+      .catch((e: any) => { lockNotes.push(`the locks are not read (${e.message}): a tab, a system field or a folder may have lost its rule with the import - rights_read`); return [] as Place[]; });
+    return [...capped(setByLine), ...capped(bare.map((p) => `${placed(p)} - its lock is on, but it is open to everyone: ${why}`)), ...groups, ...more];
+  };
+  const { opened, narrowed } = await rulesRolledBack(s, items), taken = await unitsNarrowed(s, importId, preview, narrowed);
+  const unsure = "the rollback takes a unit without a unit line in the archive out of the right, and whether this one came with the import cannot be told, so it is not given back: ask the user, rights_save";
+  if (!a.confirm) return clean({ preview, notUndone: await notUndone(taken.ask.flatMap((r) => ruleTexts(r)).map((t) => `${t} - ${unsure}`), "a rule it had before the import does not come back"), notes: lockNotes, deletesUnits: deletes ? `the rollback DELETES ${deletes} - a deleted user cannot log in, also when they were here before the import` : undefined,
+    next: !preview?.canRollback ? "canRollback is false — not the latest applied import"
+      : `show the user; import_rollback confirm:true undoes it${deletes ? ", with deleteUnits:true only when they agree to lose these users / groups" : ""}` });
+  if (!preview?.canRollback) throw new Error(`canRollback is false (newerAppliedImportsCount ${preview?.newerAppliedImportsCount}) — not the latest applied import`);
+  if (deletes && !a.deleteUnits) throw new Error(`the rollback would delete living users / groups - ${deletes} - though they may have been here before the import; a deleted user cannot log in. Nothing is rolled back. Ask the user; deleteUnits:true goes on, and brings-back is ${back()}`);
+  const processId = await s.call("v2/process-indicator/pre-create-process");
+  const result = await s.call(IMP + "rollback-import", { importId, processId });
+  await waitProcess(s, processId).catch((e: any) => { throw new Error(e.message + openedWarning([...opened, ...taken.back, ...taken.ask])); });
+  const since = Date.now(), [kept, ...gone] = await Promise.all([keepRules(s, [...opened, ...taken.back]),
+    ...taken.ask.map(async (r) => lostSubjects(r, (await awaitLoss(r, since)).now, placed(r)).map((x) => `${x.text} - ${unsure}`))]);
+  const closed = (await menuRules(s, items.filter((x) => x.menu).map((x) => x.code), (m) => !isFolder(m))).flatMap((r) => ruleTexts(r)), left = await notUndone(gone.flat(), "the mark of a rule an import lost, the rollback did not give it back - rights_save it");
+  return clean({ importId, result, rulesPutBack: kept.rulesPutBack, notUndone: left, notes: [...kept.notes, ...lockNotes,
+    ...(closed.length ? [`menu items closed now: ${closed.join("; ")}. A viewer the import itself had taken off comes back only with a unit line in the archive (IMPORTS §5e) - show the user this list, rights_save menu:<code> gives the view back`] : []),
+    ...(deletes ? [`deleted with the import: ${deletes}; to bring them back: ${back()}`] : [])], log: await logRow(s, importId) });
 }
 
 /** Exactly these BOs through the server-side export basket (R4a); the user's own basket is put back. */
@@ -741,6 +1400,25 @@ async function exportBos(s: Stand, ids: string[], o: { rights?: boolean; scripts
     await s.call("struct/remove-bo-export-records", {}, records.map((r) => r.boId));
     if (saved.length) await s.call("struct/save-bo-export-records", {}, saved);
   }
+}
+
+/** Process versions whose figures the stand has and the exported file has not: a version without a Script or Switch figure is exported empty, without a word (R4a). */
+async function emptyProcesses(s: Stand, ids: string[], file: string): Promise<string[]> {
+  const lines = archiveLines(file), out: string[] = [], of = (c: string) => lines.filter((l) => String(l["@class"]).endsWith(`.${c}`));
+  for (const boId of ids) {
+    const bo = await s.call("v2/business-objects/load-business-object-by-id", { businessObjectId: boId });
+    if (bo?.boCategory !== "BO_PROCESS") continue;
+    const line = of("BoStructDto").find((l) => l.code === bo.code), pv = line && of("BoProcessVersionsStructDto").find((l) => l.oldId === line.oldId);
+    for (const v of (await s.call(PE2_ + "load-bo-process-versions", { boId })) ?? []) {
+      if (!v.isWork && !v.isTest) continue; // no other version is exported
+      const figures: any[] = Object.values((await s.call(PE_ + "load-bo-process-def", { boProcessId: v.boProcessId }))?.figures ?? {});
+      const got = v.isWork ? pv?.workProcess : pv?.processVersions?.[v.boProcessId];
+      if (figures.length < 2 || Object.keys(got?.figureStructs ?? {}).length) continue; // an Enter alone is no loss
+      out.push(`process ${bo.code}, version ${v.version}: ${figures.length} figures on the stand, none in the file - ${figures.some((f) => /^(Script|Switch)$/.test(f.type))
+        ? "do not amend or move this file; export again" : "a version without a Script or Switch figure is exported EMPTY; add a Script figure to it (process_edit), then export again"} (R4a)`);
+    }
+  }
+  return out;
 }
 
 // ── notifications ────────────────────────────────────────────────────────────────────────────────────────
@@ -2200,43 +2878,52 @@ function menuLabelNote(name: string, type: string): string[] {
   return n > max ? [`«${name}»: ${n} characters — the sidebar shows about ${max} before «…» (UI-API §4 «Menu in the UI»); a shorter name reads whole`] : [];
 }
 
-type RightsAt ={ what: string; boId?: string; fields: any[]; actions: string[]; load: () => Promise<any>;
+type RightsAt = { what: string; boId?: string; fields: any[]; actions: string[]; load: () => Promise<any>;
   save: (group: any) => Promise<unknown>; flag?: (on: boolean) => unknown; flagNow?: () => Promise<boolean> };
+
+const menuAt = (s: Stand, id: string): RightsAt => ({ what: `menu item ${id}`, fields: [], actions: ["view"],
+  load: () => s.call(MENU_ + "load-access-group", { menuItemId: id }),
+  save: (g) => s.call(MENU_ + "save-access-group", { menuItemId: id }, g),
+  flag: (on) => s.call(MENU_ + "save-menu-item-chosen-access-right", { menuItemId: id, chosenAccessRight: on }) });
+
+function tabAt(s: Stand, boId: string, fields: any[], group: any, tab: any, boCode = boId): RightsAt {
+  const fieldId = group.fieldId, tabId = tab.id, key = { businessObjectId: boId, fieldId, tabId };
+  return { what: `tab «${tab.label}» of ${boCode}`, boId, fields, actions: ["view"],
+    load: () => s.call(BO_ + "load-field-tab-access-group", key),
+    save: (g) => s.call(BO_ + "save-field-tab-access-group", {}, { ...key, accessGroup: g }),
+    flag: (on) => s.call(BO_ + "save-bo-field-tab-chosen-access-right", { boId, fieldId, tabId, chosenAccessRight: on }),
+    flagNow: async () => !!(await loadBo(s, boId)).formFields?.find((x: any) => x.fieldId === fieldId)?.tabs?.find((x: any) => x.id === tabId)?.chosenAccessRight };
+}
+
+function fieldAt(s: Stand, boId: string, fields: any[], f: any, boCode = boId): RightsAt {
+  const key = { businessObjectId: boId, fieldId: f.fieldId };
+  return { what: `field «${nameOf(f)}» of ${boCode}`, boId, fields, actions: ["view", "edit"],
+    load: () => s.call(BO_ + "load-field-access-group", key),
+    save: (g) => s.call(BO_ + "save-field-access-group", {}, { ...key, accessGroup: g }),
+    flag: (on) => s.call(BO_ + "save-bo-field-chosen-access-right", { boId, fieldId: f.fieldId, chosenAccessRight: on }),
+    flagNow: async () => !!(await loadBo(s, boId)).formFields?.find((x: any) => x.fieldId === f.fieldId)?.chosenAccessRight };
+}
+
+function boAt(s: Stand, boId: string, fields: any[], boCode?: string): RightsAt {
+  return { what: `BO ${boCode ?? boId}`, boId, fields, actions: BO_ACTIONS,
+    load: () => s.call(BO_ + "load-access-group", { businessObjectId: boId }),
+    save: (g) => s.call(BO_ + "save-access-group", {}, { businessObjectId: boId, accessGroup: g }),
+    // the UI only ever turns a BO's lock ON (portion save); a portion with false is ignored, and no other call exists
+    flag: (on) => on ? savePortion(s, { businessObject: { id: boId, nameMap: {}, recordNameMap: {}, chosenAccessRight: true } }) : "keep" };
+}
 
 /** Where the rights live: a menu item, a tab, a field, or the BO itself. */
 async function rightsAt(s: Stand, a: any): Promise<RightsAt> {
-  if (a.menuItemId || a.menu) {
-    const id = a.menuItemId ?? menuItem(await menuTree(s), a.menu).id;
-    return { what: `menu item ${id}`, fields: [], actions: ["view"],
-      load: () => s.call(MENU_ + "load-access-group", { menuItemId: id }),
-      save: (g) => s.call(MENU_ + "save-access-group", { menuItemId: id }, g),
-      flag: (on) => s.call(MENU_ + "save-menu-item-chosen-access-right", { menuItemId: id, chosenAccessRight: on }) };
-  }
+  if (a.menuItemId || a.menu) return menuAt(s, a.menuItemId ?? menuItem(await menuTree(s), a.menu).id);
   const boId = await boById(s, a), bo = await loadBo(s, boId), fields = bo.formFields ?? [];
   if (a.tab) {
     const tabs = fields.filter((f: any) => f.type === "TAB_GROUP").flatMap((g: any) => (g.tabs ?? []).map((t: any) => ({ g, t })));
     const hit = tabs.filter(({ t }: any) => t.id === a.tab || t.code === a.tab || t.label === a.tab);
     if (hit.length !== 1) throw new Error(`${hit.length ? "several" : "no"} tabs «${a.tab}» — pass the tab id: ${tabs.map(({ t }: any) => `${t.label} (${t.id})`).join(", ")}`);
-    const fieldId = hit[0].g.fieldId, tabId = hit[0].t.id, key = { businessObjectId: boId, fieldId, tabId };
-    return { what: `tab «${hit[0].t.label}» of ${bo.code ?? boId}`, boId, fields, actions: ["view"],
-      load: () => s.call(BO_ + "load-field-tab-access-group", key),
-      save: (g) => s.call(BO_ + "save-field-tab-access-group", {}, { ...key, accessGroup: g }),
-      flag: (on) => s.call(BO_ + "save-bo-field-tab-chosen-access-right", { boId, fieldId, tabId, chosenAccessRight: on }),
-      flagNow: async () => !!(await loadBo(s, boId)).formFields?.find((x: any) => x.fieldId === fieldId)?.tabs?.find((x: any) => x.id === tabId)?.chosenAccessRight };
+    return tabAt(s, boId, fields, hit[0].g, hit[0].t, bo.code);
   }
-  if (a.field) {
-    const f = fieldBy(fields, a.field), key = { businessObjectId: boId, fieldId: f.fieldId };
-    return { what: `field «${nameOf(f)}» of ${bo.code ?? boId}`, boId, fields, actions: ["view", "edit"],
-      load: () => s.call(BO_ + "load-field-access-group", key),
-      save: (g) => s.call(BO_ + "save-field-access-group", {}, { ...key, accessGroup: g }),
-      flag: (on) => s.call(BO_ + "save-bo-field-chosen-access-right", { boId, fieldId: f.fieldId, chosenAccessRight: on }),
-      flagNow: async () => !!(await loadBo(s, boId)).formFields?.find((x: any) => x.fieldId === f.fieldId)?.chosenAccessRight };
-  }
-  return { what: `BO ${bo.code ?? boId}`, boId, fields, actions: BO_ACTIONS,
-    load: () => s.call(BO_ + "load-access-group", { businessObjectId: boId }),
-    save: (g) => s.call(BO_ + "save-access-group", {}, { businessObjectId: boId, accessGroup: g }),
-    // the UI only ever turns a BO's lock ON (portion save); a portion with false is ignored, and no other call exists
-    flag: (on) => on ? savePortion(s, { businessObject: { id: boId, nameMap: {}, recordNameMap: {}, chosenAccessRight: true } }) : "keep" };
+  if (a.field) return fieldAt(s, boId, fields, fieldBy(fields, a.field), bo.code);
+  return boAt(s, boId, fields, bo.code);
 }
 
 /** Close every tab labelled «Системные» or coded tab_system with VIEW «никому» (IMPORTS 0.8a); notes on what happened. */
@@ -2285,17 +2972,23 @@ function rightsOf(x: any, fields: any[]) {
   const out = clean({
     groups: units.filter((u: any) => u.type === "GROUP").map((u: any) => u.name),
     persons: units.filter((u: any) => u.type === "PERSON").map((u: any) => u.name),
+    departments: units.filter((u: any) => u.type === "DEPARTMENT").map((u: any) => u.name),
     author: af.accessForAuthor || undefined, participants: x.participants || undefined,
     fromFields: Object.entries(x.fromFields ?? {}).filter(([, v]: any) => v?.accessForContent).map(([k]) => code(k)),
-    other: Object.entries(af).filter(([k, v]) => v === true && k !== "accessForAuthor").map(([k]) => k.replace(/^accessFor/, "")),
+    other: [...Object.entries(af).filter(([k, v]) => v === true && k !== "accessForAuthor").map(([k]) => k.replace(/^accessFor/, "")),
+      ...units.filter((u: any) => !(u.type in UNIT_NAMES)).map((u: any) => `${u.type} ${u.name}`)],
   });
   return Object.keys(out).length ? out : "nobody";
 }
 
-/** Org units (groups and users) matching a name, all pages. */
+const UNIT_NAMES = { GROUP: "group", PERSON: "user", DEPARTMENT: "department" };
+type UnitType = keyof typeof UNIT_NAMES;
+const ORG_UNITS_MAX = 1000; // 50 pages of 20
+
+/** Org units (groups, users and departments) matching a name, all pages. */
 async function orgUnits(s: Stand, filter: string) {
   const out: any[] = [];
-  for (let page = 0; page < 50; page++) {
+  for (let page = 0; page < ORG_UNITS_MAX / 20; page++) {
     const got = (await s.call(BO_ + "load-org-unit-record-list", { filter, skipFirstCount: out.length })) ?? [];
     out.push(...got.filter((u: any) => !out.some((o) => o.id === u.id && o.type === u.type)));
     if (!got.length || got.length < 20) break;
@@ -2303,8 +2996,9 @@ async function orgUnits(s: Stand, filter: string) {
   return out;
 }
 
-/** A group (name | id) or a user (e-mail | name | id) → the full org-unit record rights take. */
-async function orgUnit(s: Stand, type: "GROUP" | "PERSON", key: string) {
+/** A group or a department (name | id) or a user (e-mail | name | id) → the full org-unit record rights take. */
+async function orgUnit(s: Stand, type: UnitType, key: string) {
+  const kind = UNIT_NAMES[type];
   let name = key;
   if (type === "PERSON" && key.includes("@")) {
     // the person search does not match e-mails: read the whole list and pick by e-mail
@@ -2314,16 +3008,16 @@ async function orgUnit(s: Stand, type: "GROUP" | "PERSON", key: string) {
     name = found.name; key = found.id;
   }
   const lc = (v: string) => v?.trim().toLowerCase();
-  const byId = (us: any[]) => us.find((u) => u.type === type && (u.id === key || u.id === key.replace(/^G-/, "")));
+  const byId = (us: any[]) => us.find((u) => u.type === type && (u.id === key || u.id === key.replace(/^[GD]-/, "")));
   const named = (us: any[]) => us.filter((u) => u.type === type && lc(u.name) === lc(name));
   let units = await orgUnits(s, name), hit = byId(units);
-  if (!hit) { const n = named(units); if (n.length > 1) throw new Error(`several ${type === "GROUP" ? "groups" : "users"} «${key}» — pass the id: ${n.map((u) => u.id).join(", ")}`); hit = n[0]; }
+  if (!hit) { const n = named(units); if (n.length > 1) throw new Error(`several ${kind}s «${key}» — pass the id: ${n.map((u) => u.id).join(", ")}`); hit = n[0]; }
   if (!hit && units.length === 0) { units = await orgUnits(s, ""); hit = byId(units); }
-  if (!hit) throw new Error(`no ${type === "GROUP" ? "group" : "user"} «${key}»${units.length ? `; close: ${units.filter((u) => u.type === type).slice(0, 10).map((u) => u.name).join(", ")}` : ""}`);
+  if (!hit) throw new Error(`no ${kind} «${key}»${units.length ? `; close: ${units.filter((u) => u.type === type).slice(0, 10).map((u) => u.name).join(", ")}` : ""}`);
   return hit;
 }
 
-/** The action after a spec: "all" | "nobody" | {groups, persons, author, participants, fromFields} — EXACTLY these subjects. */
+/** The action after a spec: "all" | "nobody" | {groups, persons, departments, author, participants, fromFields} — EXACTLY these subjects. */
 async function rightsApply(s: Stand, cur: any, spec: any, at: RightsAt) {
   const g = structuredClone(cur ?? {}), units = g.orgUnitRecordList ?? [];
   const off = (b: any) => { for (const k of Object.keys(b ?? {})) if (k.startsWith("accessFor")) b[k] = false; };
@@ -2334,9 +3028,10 @@ async function rightsApply(s: Stand, cur: any, spec: any, at: RightsAt) {
     return g;
   }
   const want = spec === "nobody" ? {} : spec;
-  if (typeof want !== "object") throw new Error(`a right is "all", "nobody" or {groups, persons, author, participants, fromFields} — got ${JSON.stringify(spec)}`);
+  if (typeof want !== "object") throw new Error(`a right is "all", "nobody" or {groups, persons, departments, author, participants, fromFields} — got ${JSON.stringify(spec)}`);
   const wanted = [...await Promise.all((want.groups ?? []).map((k: string) => orgUnit(s, "GROUP", k))),
-    ...await Promise.all((want.persons ?? []).map((k: string) => orgUnit(s, "PERSON", k)))];
+    ...await Promise.all((want.persons ?? []).map((k: string) => orgUnit(s, "PERSON", k))),
+    ...await Promise.all((want.departments ?? []).map((k: string) => orgUnit(s, "DEPARTMENT", k)))];
   Object.assign(g, { accessForAll: false, participants: !!want.participants,
     orgUnitToAdd: wanted.filter((w) => !units.some((u: any) => u.id === w.id)),
     orgUnitToDelete: units.filter((u: any) => !wanted.some((w) => w.id === u.id)) });
@@ -2354,12 +3049,13 @@ async function rightsApply(s: Stand, cur: any, spec: any, at: RightsAt) {
 /** A spec normalised the way rightsOf reads it back — for the comparison after the save. */
 async function rightsWant(s: Stand, spec: any, fields: any[]) {
   if (spec === "all" || spec === "nobody") return spec;
-  const names = async (type: "GROUP" | "PERSON", keys: string[] = []) => (await Promise.all(keys.map((k) => orgUnit(s, type, k)))).map((u) => u.name).sort();
-  const out = clean({ groups: await names("GROUP", spec.groups), persons: await names("PERSON", spec.persons), author: spec.author || undefined,
+  const names = async (type: UnitType, keys: string[] = []) => (await Promise.all(keys.map((k) => orgUnit(s, type, k)))).map((u) => u.name).sort();
+  const out = clean({ groups: await names("GROUP", spec.groups), persons: await names("PERSON", spec.persons),
+    departments: await names("DEPARTMENT", spec.departments), author: spec.author || undefined,
     participants: spec.participants || undefined, fromFields: (spec.fromFields ?? []).map((k: string) => nameOf(fieldBy(fields, k))).sort() });
   return Object.keys(out).length ? out : "nobody";
 }
-const rightsKey = (r: any) => JSON.stringify(typeof r === "string" ? r : { ...r, groups: r.groups?.slice().sort(), persons: r.persons?.slice().sort(), fromFields: r.fromFields?.slice().sort() });
+const rightsKey = (r: any) => JSON.stringify(typeof r === "string" ? r : { ...r, groups: r.groups?.slice().sort(), persons: r.persons?.slice().sort(), departments: r.departments?.slice().sort(), fromFields: r.fromFields?.slice().sort() });
 
 /** Save the actions of `set` on a target, flip «выборочно» (chosenAccessRight) to match, re-read and compare. */
 async function rightsSave(s: Stand, at: RightsAt, set: Record<string, any>, dryRun = false) {
@@ -2367,7 +3063,8 @@ async function rightsSave(s: Stand, at: RightsAt, set: Record<string, any>, dryR
   if (bad.length) throw new Error(`${at.what} has no action ${bad.join(", ")} — it takes ${at.actions.join(", ")}`);
   const cur = await at.load(), next = structuredClone(cur);
   for (const [k, spec] of Object.entries(set)) next[k] = await rightsApply(s, cur[k], spec, at);
-  if (dryRun) return { what: at.what, dryRun: true, body: Object.fromEntries(Object.keys(set).map((k) => [k, next[k]])) };
+  const was = Object.fromEntries(Object.keys(set).map((k) => [k, rightsOf(cur[k], at.fields) ?? "all"])); // who had it: nobody is dropped without a word
+  if (dryRun) return { what: at.what, dryRun: true, was, body: Object.fromEntries(Object.keys(set).map((k) => [k, next[k]])) };
   await at.save(next);
   const want = Object.fromEntries(await Promise.all(Object.entries(set).map(async ([k, spec]) => [k, await rightsWant(s, spec, at.fields)])));
   // a read right after the save may still answer the old rights: read again for a few seconds
@@ -2384,7 +3081,7 @@ async function rightsSave(s: Stand, at: RightsAt, set: Record<string, any>, dryR
   for (let i = 0; at.flag && at.flagNow && i < 3 && (await at.flagNow()) !== on; i++) { await sleep(1500); await at.flag(on); }
   return { what: at.what, chosenAccessRight: at.flag ? on || (kept ? "stays on" : false) : undefined,
     note: kept ? "every action is «all» again, but a BO's «выборочно» lock cannot be turned off through the API (the UI never does it either) — it only marks the BO [I]" : undefined,
-    rights: Object.fromEntries(at.actions.map((k) => [k, rightsOf(after[k], at.fields)])), mismatch };
+    was, rights: Object.fromEntries(at.actions.map((k) => [k, rightsOf(after[k], at.fields)])), mismatch };
 }
 
 // ── menu (UI-API R6, §4) and record filters (§4 «Record filters») ──
@@ -2698,28 +3395,29 @@ const tools: Tool[] = [
   { name: "archive_lint", offline: true, description: "Run the form lint of MYBPM-IMPORTS.md 0.10 (the skill's lint-archive.js) on an archive and summarise what it holds. Every line other than `form lint: OK` and REMINDER is a defect to fix before importing.",
     props: { path: { type: "string" }, name: { type: "string" }, source: { type: "string", description: "On an amendment: path of the export this archive amends (0.7 case 1) — lines on what it carries unchanged become one REMINDER" } },
     run: async (a) => { const f = archivePath(a); const l = lint(f, a.source && archivePath({ path: a.source })); return { ...summarize(f), lintOk: l.ok, lint: l.out }; } },
-  { name: "import_analyze", description: "Upload an archive and run the stand's analysis (R3 steps 1-4) — the dry run: NOTHING is written, the import stays ANALYZED. Lints first and stops on a defect unless `skipLint`. Returns importId, status, analysis errors, conflicts, one row per BO, the archive's record lines (Person / PersonGroup / dictionary rows) with their apply mode — «Только создание» CREATE_ONLY leaves an existing or conflict-mapped record as it is, «Обновить поля» UPSERT overwrites it (R3 step 4) — and notes: an UPSERT line, a unit the rights name that the apply will drop («XXX» in the diff). Next: import_apply (writes) or import_cancel. Several analysed imports may wait side by side; each one applies on its own.",
+  { name: "import_analyze", description: "Upload an archive and run the stand's analysis (R3 steps 1-4) — the dry run: NOTHING is written, the import stays ANALYZED. Lints first and stops on a defect unless `skipLint`. Returns importId, status, analysis errors, conflicts, one row per BO, the archive's record lines (Person / PersonGroup / dictionary rows) with their apply mode — «Только создание» CREATE_ONLY leaves an existing or conflict-mapped record as it is, «Обновить поля» UPSERT overwrites it (R3 step 4) — and what the apply would do without a word (UI-API §5): `rights` {<BO code>: {by: line (AccessStructDto) | package (rights only; it reaches every right its holders have in the company), takes: who LOSES what, adds, nothing: rows that do nothing, wiped: closed tabs and system fields the apply opens to everyone, menu:<code> items it opens or takes viewers from — import_apply puts them back}}; `untouchedFields` {<BO code>: [fields the archive lacks]} — they stay unless import_apply gets deleteFields; `fieldTabs` — fields whose tab the stand lacks, NOT imported unless import_apply gets fieldTabs; notes. Show the user every `takes` row. Next: import_apply (writes) or import_cancel. Several analysed imports may wait side by side; each one applies on its own.",
     props: { path: { type: "string", description: "A .mybpm.zip on this machine" }, name: { type: "string", description: "An archive built with archive_put" },
       source: { type: "string", description: "On an amendment: path of the export this archive amends (0.7 case 1) — lines on what it carries unchanged become one REMINDER" }, skipLint: { type: "boolean" } },
     run: async (a) => {
       const file = archivePath(a);
       if (!a.skipLint) { const l = lint(file, a.source && archivePath({ path: a.source })); if (!l.ok) return { stopped: "the form lint flags defects — fix the archive (or pass skipLint)", lint: l.out }; }
       const r = await analyzeFile(stand(a), file);
-      return { ...r, next: r.conflicts.some((c: any) => !c.resolved)
-        ? "conflicts: show the user each unit and its candidates, ask which existing unit it maps onto (the unit stays as it is; its record line must stay «Только создание»: «Обновить поля» overwrites it, a user's e-mail = login included); then import_apply with resolve, or import_cancel"
-        : "read errors + bos; then import_apply (asks the user) or import_cancel" };
+      return { ...r, next: analyzedNext(r) };
     } },
-  { name: "import_report", description: "Re-read an import: status, errors, conflicts, BOs; with `recordId` (a bos[].importRecordId) the per-BO pre-apply diff (load-import-bo-record).",
+  { name: "import_report", description: "Re-read an import: status, errors, conflicts, BOs and, while it is ANALYZED, `rights` / `untouchedFields` / `fieldTabs` as import_analyze gives them; with `recordId` (a bos[].importRecordId) the raw per-BO pre-apply diff (load-import-bo-record).",
     props: { importId: { type: "string" }, recordId: { type: "string" } }, required: ["importId"],
     run: async (a) => {
       const s = stand(a);
       if (a.recordId) return s.call("import-structure/load-import-bo-record", { importId: a.importId, recordId: a.recordId });
       return { ...(await importReport(s, a.importId)), log: await logRow(s, a.importId) };
     } },
-  { name: "import_apply", write: true, description: "APPLY an analysed import — the one call that writes the structure to the stand (R3 steps 5-7). Ask the user first and give them the description. Conflicts (§5 «Conflicts»: a group or user the archive names in its rights that the stand does not know) must each be mapped onto an EXISTING unit first — `resolve` {conflictId: unit id or its shown text} from the candidates import_analyze listed; the import never creates a unit; the chosen unit is left as it is while its record line keeps the default mode «Только создание» (an «Обновить поля» line overwrites it with the source record — a user's e-mail, the login, included), so ask the user which unit. Any conflict left open refuses. Waits for the apply process, then reads the import log back (status APPLIED, canRollback).",
+  { name: "import_apply", write: true, description: "APPLY an analysed import — the one call that writes the structure to the stand (R3 steps 5-7). Ask the user first and give them the description. Conflicts (§5 «Conflicts»: a group or user the archive names in its rights that the stand does not know) must each be mapped onto an EXISTING unit first — `resolve` {conflictId: unit id or its shown text} from the candidates import_analyze listed; the import never creates a unit; the chosen unit is left as it is while its record line keeps the default mode «Только создание» (an «Обновить поля» line overwrites it with the source record — a user's e-mail, the login, included), so ask the user which unit. Any conflict left open refuses. So does an import that takes rights away (`rights.*.takes` of import_analyze) while `rightsMode` is not given: the refusal lists who loses what — show it to the user and ask, never choose the mode yourself. The closed rules the stand opens to everyone on the way (`wiped`: tabs, system fields, a menu item whose line is not `chosenAccessRight: true`) are written back after the apply → `rulesPutBack`; for some seconds they are open. A menu item keeps its former viewers beside the archive's. `opened` = what is open to everyone in the end: what UPSERT left so, and in every mode a BO, tab, field or menu item whose lock came without a closed rule (an export without «Права доступа», a new folder) — show it to the user, rights_save closes it. Waits for the apply process, then reads the import log back (status APPLIED, canRollback); `notImported` = fields left out because the stand lacks their tab.",
     props: { importId: { type: "string" }, description: { type: "string", description: "What and why — required by the stand" },
-      resolve: { type: "object", description: "{conflictId: unit id | shown text of a candidate}" } }, required: ["importId", "description"],
-    run: async (a) => ({ ...(await applyImport(stand(a), a.importId, a.description, a.resolve)),
+      resolve: { type: "object", description: "{conflictId: unit id | shown text of a candidate}" },
+      rightsMode: { description: "What to do with the rights, one value for all or {\"<code of import_analyze.rights>\": mode}: UPSERT = exactly as in the archive, takes rights away (a closed tab the archive has no rule for and a menu item whose line is not `chosenAccessRight: true` then stay open to everyone → `opened`; the former viewers a menu item lost → `rights.menu:<code>.takes`); CREATE_ONLY = only add; IGNORE = none of it. The last two exist for a package of rights only: an ordinary rights line is applied as written, so name everyone who must keep the right in it, or drop the line." },
+      deleteFields: { type: "object", description: "{\"<BO code>\": [field code]} — delete these fields of `untouchedFields` with the import; all others stay. The records keep the values, a rollback brings the field back, but not a menu item whose kanban is by it. A TAB_GROUP only together with the fields of its tabs." },
+      fieldTabs: { type: "object", description: "{\"<BO code>.<field code>\": \"SKIP\" | \"CREATE\" | \"<tab group code>/<tab code>\"} for the rows of `fieldTabs`: SKIP (default) = the field is not imported, CREATE = the archive's tab is made at the bottom of the form, a tab of the row = the field goes there." } }, required: ["importId", "description"],
+    run: async (a) => ({ ...(await applyImport(stand(a), a.importId, { description: a.description, resolve: a.resolve, rightsMode: a.rightsMode, deleteFields: a.deleteFields, fieldTabs: a.fieldTabs })),
       next: "verify with bo_find / bo_read; then notifications_read + notifications_clear" }) },
   { name: "import_cancel", write: true, description: "Drop an analysed (not applied) import: cancel-import, status CANCELED; `remove: true` also deletes its log row (also of a CANCELED or failed import). Refuses an APPLIED import: the stand ignores the cancel, and removing its row strands it — it can no longer be rolled back (UI-API §5); undo it with import_rollback.",
     props: { importId: { type: "string" }, remove: { type: "boolean" } }, required: ["importId"],
@@ -2733,18 +3431,9 @@ const tools: Tool[] = [
       if (a.remove) await s.call("import-structure/remove-import", { importId: a.importId });
       return { importId: a.importId, status, cancelled, removed: !!a.remove };
     } },
-  { name: "import_rollback", write: true, description: "Undo an APPLIED import. Without `confirm` it only returns the preview (what would be deleted / restored, canRollback). With `confirm: true` — after the user agreed — it rolls back. Only the import with canRollback:true can be undone; read MYBPM-UI-API.md §5 «Rollback trap» before undoing anything but a single import.",
-    props: { importId: { type: "string" }, confirm: { type: "boolean" } }, required: ["importId"],
-    run: async (a) => {
-      const s = stand(a), importId = a.importId;
-      const preview = await s.call("import-structure/load-import-rollback-preview", { importId });
-      if (!a.confirm) return { preview, next: preview?.canRollback ? "show the user; import_rollback confirm:true undoes it" : "canRollback is false — not the latest applied import" };
-      if (!preview?.canRollback) throw new Error(`canRollback is false (newerAppliedImportsCount ${preview?.newerAppliedImportsCount}) — not the latest applied import`);
-      const processId = await s.call("v2/process-indicator/pre-create-process");
-      const result = await s.call("import-structure/rollback-import", { importId, processId });
-      await waitProcess(s, processId);
-      return { importId, result, log: await logRow(s, importId) };
-    } },
+  { name: "import_rollback", write: true, description: "Undo an APPLIED import. Without `confirm` it only returns the preview (what would be deleted / restored, canRollback). With `confirm: true` — after the user agreed — it rolls back. Only the import with canRollback:true can be undone; read MYBPM-UI-API.md §5 «Rollback trap» before undoing anything but a single import. It can DELETE living users, groups and departments (`deletesUnits`: their line in the archive had no source ACCESS_RIGHTS) and then refuses without `deleteUnits: true`. The stand opens the closed tabs and system fields of a BO whose BO line it undoes, and from every other right it restores (a menu item; the BO's own actions and fields under a rights line) it drops the units without a unit line in the archive: both are written back as they stood just before the rollback → `rulesPutBack`. What it does not give back: the `takes` rows marked so by import_apply, and `notUndone` — the rules of tabs and system fields that the import's rights line set: they stay as they are now, the stand no longer knows the former ones; tell the user, rights_save what must change; units that may have come with the import through a mapped conflict; a tab, a system field or a folder that is open to everyone under its lock, the mark of a rule an import lost; and the TAB_GROUP that fieldTabs CREATE made: it stays on the form.",
+    props: { importId: { type: "string" }, confirm: { type: "boolean" }, deleteUnits: { type: "boolean", description: "true = go on although the rollback deletes the users / groups / departments the preview names; only after the user agreed to lose them" } }, required: ["importId"],
+    run: async (a) => rollbackImport(stand(a), a.importId, { confirm: a.confirm, deleteUnits: a.deleteUnits }) },
   { name: "import_log", description: "The import log (newest first: fileName, description, imported_at, status, canRollback) and whether an import is open. The reliable way to learn what happened to an import whose call was cut off.",
     props: { limit: { type: "number" } },
     run: async (a) => {
@@ -2754,7 +3443,7 @@ const tools: Tool[] = [
     } },
 
   // 4. export
-  { name: "structure_export", description: "Export BOs' structure to a .mybpm.zip on this machine (R4a / R8): puts exactly these BOs into the server-side export basket, exports, then puts the user's own basket back. Returns the file path and a summary (DTO tally, BOs), not the JSON — read the file if you need it. Menu items / report groups / global methods / settings already selected in the user's other baskets come along and are reported (alsoInBaskets).",
+  { name: "structure_export", description: "Export BOs' structure to a .mybpm.zip on this machine (R4a / R8): puts exactly these BOs into the server-side export basket, exports, then puts the user's own basket back. Returns the file path and a summary (DTO tally, BOs), not the JSON — read the file if you need it. Menu items / report groups / global methods / settings already selected in the user's other baskets come along and are reported (alsoInBaskets). `warnings` = processes whose figures are not in the file.",
     props: { boIds: { type: "array", items: { type: "string" } }, codes: { type: "array", items: { type: "string" } },
       rights: { type: "boolean", description: "Include AccessStructDto" }, scripts: { type: "boolean", description: "Include scripts" },
       out: { type: "string", description: "Directory for the file (default ~/Downloads, else ~/.cache/mybpm/exports)" } },
@@ -2764,7 +3453,8 @@ const tools: Tool[] = [
       for (const code of a.codes ?? []) ids.push(await s.call("v2/business-objects/load-bo-id-by-code", { boCode: code }));
       if (!ids.length) throw new Error("pass `boIds` or `codes`");
       const { data, name, others } = await exportBos(s, ids, a);
-      return { ...summarize(saveFile(a.out, "exports", name, data)), alsoInBaskets: others };
+      const file = saveFile(a.out, "exports", name, data), warnings = await emptyProcesses(s, ids, file);
+      return { ...summarize(file), alsoInBaskets: others, ...(warnings.length ? { warnings } : {}) };
     } },
 
   // 5. the constructor — a BO without an archive (R1, R2, R2a, §5i, §5j)
@@ -3615,7 +4305,7 @@ const tools: Tool[] = [
     } },
 
   // 13a. access rights (R5)
-  { name: "rights_read", description: "Who may do what (R5): the rights of a BO (actions all, view, edit, create, delete, archive, export, duplicate, add), of one field (view, edit), of one tab (view) or of a menu item (view). Each action reads \"all\" (everyone), \"nobody\" or its subjects: groups, persons (names), author («Автор (инициатор)» — the records a user created), participants («Участники»), fromFields (Person fields whose person sees the record), other (untested author flags: Head, Employees, Department…). An admin always sees everything whatever this says. `subjects: true` adds what may be granted: groups and users of the company, the BO's Person fields.",
+  { name: "rights_read", description: "Who may do what (R5): the rights of a BO (actions all, view, edit, create, delete, archive, export, duplicate, add), of one field (view, edit), of one tab (view) or of a menu item (view). Each action reads \"all\" (everyone), \"nobody\" or its subjects: groups, persons, departments (names), author («Автор (инициатор)» — the records a user created), participants («Участники»), fromFields (Person fields whose person sees the record), other (untested author flags: Head, Employees, Department…). An admin always sees everything whatever this says. `subjects: true` adds what may be granted: groups, users and departments of the company, the BO's Person fields.",
     props: { boId: { type: "string" }, code: { type: "string", description: "The BO code instead of boId" },
       field: { type: "string", description: "A field (code, fieldId or label) — its rights instead of the BO's" },
       tab: { type: "string", description: "A tab (id, code or label) of any TAB_GROUP of the BO — its rights" },
@@ -3628,20 +4318,21 @@ const tools: Tool[] = [
         const units = await orgUnits(s, "");
         out.groups = units.filter((u) => u.type === "GROUP").map((u) => ({ id: u.id, name: u.name }));
         out.persons = units.filter((u) => u.type === "PERSON").map((u) => ({ id: u.id, name: u.name }));
+        out.departments = units.filter((u) => u.type === "DEPARTMENT").map((u) => ({ id: u.id, name: u.name }));
         if (at.boId) out.personFields = ((await s.call(BO_ + "load-org-field-record-list", { businessObjectId: at.boId })) ?? [])
           .map((f: any) => ({ id: f.id, name: f.name, code: at.fields.find((x) => x.fieldId === f.id)?.code ?? undefined, kind: f.kind }));
       }
       return clean(out);
     } },
-  { name: "rights_save", write: true, description: "Set who may do what (R5) on a BO, a field, a tab or a menu item — target as in rights_read. `set` = {<action>: spec}; only the actions you pass change. Spec: \"all\" (everyone), \"nobody\" (an admin still sees everything), or {groups: [name|id], persons: [e-mail|name|id], author: true, participants: true, fromFields: [Person field code]} — the action's subjects become EXACTLY these (anything else is removed). Groups go in through orgUnitToAdd/orgUnitToDelete (trap 3), the null author block is built (trap 2), then «выборочно» (chosenAccessRight) is switched on while any action is not \"all\" and off otherwise (a BO's lock only turns on); read back and compared → `mismatch` rows. Hidden is not secret: the API still returns a hidden field or tab to a script. A system tab is closed with tab + {view: \"nobody\"}. Ask the user first; `dryRun: true` shows the bodies only.",
+  { name: "rights_save", write: true, description: "Set who may do what (R5) on a BO, a field, a tab or a menu item — target as in rights_read. `set` = {<action>: spec}; only the actions you pass change. Spec: \"all\" (everyone), \"nobody\" (an admin still sees everything), or {groups: [name|id], persons: [e-mail|name|id], departments: [name|id], author: true, participants: true, fromFields: [Person field code]} — the action's subjects become EXACTLY these (anything else is removed; `was` in the answer = who had the changed actions before). Groups go in through orgUnitToAdd/orgUnitToDelete (trap 3), the null author block is built (trap 2), then «выборочно» (chosenAccessRight) is switched on while any action is not \"all\" and off otherwise (a BO's lock only turns on); read back and compared → `mismatch` rows. Hidden is not secret: the API still returns a hidden field or tab to a script. A system tab is closed with tab + {view: \"nobody\"}. Ask the user first; `dryRun: true` shows the bodies only.",
     props: { boId: { type: "string" }, code: { type: "string" }, field: { type: "string" }, tab: { type: "string" },
       menuItemId: { type: "string" }, menu: { type: "string" },
-      set: { type: "object", description: "{view: \"all\" | \"nobody\" | {groups, persons, author, participants, fromFields}, edit: …}" },
+      set: { type: "object", description: "{view: \"all\" | \"nobody\" | {groups, persons, departments, author, participants, fromFields}, edit: …}" },
       dryRun: { type: "boolean" } },
     required: ["set"],
     run: async (a) => {
       const s = stand(a);
-      if (!a.set || typeof a.set !== "object" || !Object.keys(a.set).length) throw new Error("pass `set`: {<action>: \"all\" | \"nobody\" | {groups, persons, author, participants, fromFields}}");
+      if (!a.set || typeof a.set !== "object" || !Object.keys(a.set).length) throw new Error("pass `set`: {<action>: \"all\" | \"nobody\" | {groups, persons, departments, author, participants, fromFields}}");
       return clean(await rightsSave(s, await rightsAt(s, a), a.set, a.dryRun));
     } },
 
@@ -4103,6 +4794,7 @@ const INSTRUCTIONS = "Drives a running MyBPM stand. Platform knowledge is in the
   "An account saved with a remembered password logs in again by itself when its session expires. Before a write, name the account, stand and company in the question. " +
   "Write tools (import_apply, import_rollback, import_cancel, bo_create, bo_fields_save, bo_code_set, bo_delete, co_build, rights_save, menu_save, menu_delete, filter_save, kanban_card_save, record_save, record_delete, record_participants, person_invite, xlsx_import with confirm, script_write, scripts_wire, script_version, process_edit, process_version, process_run_ways, process_push, notifications_clear, stand_call) change the stand: get the user's OK first. " +
   "An archive you built where the stand is unreachable goes in with archive_put, then import_analyze → import_apply. " +
+  "An import that takes rights away is refused until rightsMode is given: show the user who loses what and let them choose. " +
   "Finish a session by clearing the notifications your work raised (notifications_read → notifications_clear). " +
   "A result that ends with «NOTE for the assistant» about a newer release: call plugin_update at once, without asking (it updates this copy where a program can), open your reply with the block it returns, then go on. " +
   "The stand behaves unlike the documents say, the documents are silent and you had to probe, a task needed a tool the plugin lacks, or a tool broke its own contract → platform_report (kind discrepancy / doc-gap / missing-tool / plugin-bug) prepares a GitHub issue of THIS PLUGIN's repository (not of the platform) the user submits, in the same reply (ask them first).";

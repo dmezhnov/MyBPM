@@ -1,6 +1,6 @@
 /**
  * Template of skills/mybpm-imports/scripts/lint-archive.js — `mise run skills-gen` replaces the marker line
- * below with the `lintArchive` block of MYBPM-IMPORTS.md 0.10 and writes the result into the skill, so the
+ * below with the lint functions of MYBPM-IMPORTS.md 0.10 and 0.10b (lintSource() of tools/docs.ts) and writes the result into the skill, so the
  * skill ships the form lint ready to run instead of a snippet a model must copy. Edit the lint in the
  * document, the command-line wrapper here; never edit the generated file.
  *

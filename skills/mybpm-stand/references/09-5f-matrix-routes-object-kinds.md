@@ -50,7 +50,8 @@ editor route, TWO controllers and a versioned diagram.
   `in-work-bo-process-version` is the same for «в работу»; on a version that is the test one it keeps only
   `isWork` and the stand at once creates a new test version (a copy, the next free number) `[C]` — as with scripts.
   A copy carries the run ways too `[C]`. What each exports and imports
-  as: `MYBPM-IMPORTS.md` §5c (work → `workProcess`, test → `processVersions.<id>`, the rest not exported).
+  as: `MYBPM-IMPORTS.md` §5c (work → `workProcess`, test → `processVersions.<id>`, the rest not exported; a version
+  without a Script or Switch figure comes out EMPTY, without a word `[C]`).
   **A process made in the constructor has only a TEST version, and a test version runs — by hand and by its
   run ways — only for test (DEV) records** `[C]`: publish it with `in-work-bo-process-version` (UI «в работу»)
   before ordinary records start it. An imported `workProcess` is already the work version.
@@ -77,7 +78,7 @@ editor route, TWO controllers and a versioned diagram.
   REPEAT_COUNT | EXPIRATION_DATE`), `.startTime` (a real UTC instant, `"YYYY-MM-DDThh:mm:00Z"`),
   `.startRepeatTime` (a date, `"…T00:00:00Z"`), `.endRepeatTime`, `.repeatCount`, `.interval`,
   `.daysOfWeek`, `.dayOfMonth` `[C]` (stored and read back as sent). **It has not been seen
-  to fire** `[U]` — no process record even 16 hours after `startTime` (`MYBPM-IMPORTS.md` §5c `runWayMap`).
+  to fire** `[U]` — no process record a day after `startTime`, on a published version too (`MYBPM-IMPORTS.md` §5c `runWayMap`).
   A `dotPath` with `value: undefined` (i.e. the key left out of the JSON) deletes, e.g.
   `runWayMap.<id>` removes a run way. The process field must be a `type:"BO"` field of the process BO with
   `viewType` `SINGLE` or `FIELDS` (the dialog lists no other); `fieldIdsSet` holds ids of the TARGET BO's
@@ -667,8 +668,8 @@ POST /web/struct/remove-bo-export-records     BODY [ "<boId>", … ]       ← i
 then the two calls above. a small script doing exactly that is enough; picking the BOs
 in the UI first (⊕ right of «Бизнес-объекты (N)») remains the manual alternative.
 The «Зависимости:» pane lists what the selection needs («Структура у "Главная" имеет зависимость от:
-"Встречи", "Инициативы", "Задачи"» with a «Добавить в экспорт» link each and «Подтвердить все
-зависимости»); **unconfirmed dependencies do not block the export** — the archive then holds only the
+"Встречи", "Инициативы", "Задачи"» with a «Добавить в экспорт» link each and "Подтянуть все
+зависимости"); **dependencies left out do not block the export** — the archive then holds only the
 selected BOs. The file name's company slug (`MyBPM-export-<COMPANY>-…`) is not the tenant you
 are working in `[U]`.
 

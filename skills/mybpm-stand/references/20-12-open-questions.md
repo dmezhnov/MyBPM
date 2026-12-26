@@ -21,10 +21,9 @@ The record-format questions moved with the format itself — `MYBPM-IMPORTS.md` 
 - §5o: whether the other 13 settings
   kinds (physical removal, messengers, offline …) round-trip through `CompanySettingsStructDto` like
   `SCRIPT_SETTINGS`, and whether they too REPLACE the stand's list; what caused the one-minute 502 after a TEST call.
-- Processes: does a `SCHEDULED` run way ever fire (`startTime` a few minutes ahead, poll for a new process
-  record); a process local method called from a Script figure, and whether publishing or copying a version
-  carries it; what `go` does on a DEV record standing in a Form; a Form timer (`createTimer` 1 min, watch
-  `load-process-steps`).
+- Processes: what makes a `SCHEDULED` run way fire (a daily one of a published version does not); a process local method called from a Script figure, and whether publishing or copying a version
+  carries it; what `go` does on a DEV record standing in a Form; what a due Form timer does (`createTimer`
+  1 min: the Form stands on, the bell of the record's author stays empty).
 - Renaming a method (the hat's name input = `Set blocks.<hat>.methodName`): do its callers keep translating?
   Call it from a hook, rename it, `translate-script` the hook. Does a global method's body reach «эта инстанция»
   (`__gsm_self__`), and how is it written in the def?
@@ -32,12 +31,10 @@ The record-format questions moved with the format itself — `MYBPM-IMPORTS.md` 
   `totalHits`); whether a «Пользователи» record created by the §6a draft cycle or by an xlsx sends the invitation (a probe
   user only with the user's OK and an address they own — it mails a real person); switching tenant as a multi-company user (look for a company-selector call).
 - Records: the empty value of `save-boi-value` for non-date types (`""`, `null`, `[]` on a probe record,
-  `load-boi-values`); whether `save-boi-value` stores a bare option id (one call + read-back); a rollback of an
+  `load-boi-values`); a rollback of an
   applied records import (look for `bo-transfer/*rollback*`); deleting a dictionary row still used by records'
   dropdowns (re-read a record); whether mass change (§6c) and `copy-bo-instance` run the BO's scripts (a field
   script that counts, then each action once) and whether a duplicate copies the participants.
 
-- Whether a `CHECKLIST`'s items can be carried by an archive at all (an undocumented key?) or whether the
-  exporter simply omits them — see trap 42.
 - SIGNATURE: what clears `signFieldUnsupported` for MASS signing — nothing on the stand does (§5i), a
   vendor question — and what a real signing (OTP code / EDS through NCALayer) writes into the record.

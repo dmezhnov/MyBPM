@@ -1,6 +1,6 @@
-/** Tests of the links between reference files (tools/docs.ts). Run: bun test ./tools/docs.test.ts (part of mise test). */
+/** Tests of the links between reference files and of the form lint cut out of the document (tools/docs.ts). Run: bun test ./tools/docs.test.ts (part of mise test). */
 import { expect, test } from "bun:test";
-import { LINKS_BEGIN, sectionRefs, withLinks, withoutLinks, type SectionIndex } from "./docs.ts";
+import { LINKS_BEGIN, docText, lintBlocks, lintCrashLine, lintOf, sectionRefs, withLinks, withoutLinks, type SectionIndex } from "./docs.ts";
 
 const IMP = "MYBPM-IMPORTS.md", UI = "MYBPM-UI-API.md";
 const index: SectionIndex = {
@@ -41,4 +41,24 @@ test("the block links other files only, is stable when regenerated and is stripp
   expect(withLinks(out, "17.md", IMP, index)).toBe(out);
   expect(withoutLinks(out)).toBe(body);
   expect(withLinks("no references\n", "17.md", IMP, index)).toBe("no references\n");
+});
+
+const LINT = [
+  "### 0.10 Check", "", "```js", "function lintArchive(jsonl) {", "return lintMore(jsonl);", "}", "```", "",
+  "```js", "const example = 1;", "```", "",
+  "### 0.10b More", "", "```js", "function lintMore(jsonl) {", "const o = JSON.parse(jsonl);", "return o.a.b;", "}", "```", ""].join("\n");
+test("the form lint is every js block that opens with a lint function, and no other", () => {
+  expect(lintBlocks(LINT).map((b) => [b.text.split("(")[0], b.line])).toEqual([["function lintArchive", 4], ["function lintMore", 16]]);
+  expect(lintOf(LINT)('{"a":{"b":"ok"}}', LINT)).toBe("ok");
+  expect(() => lintBlocks("```js\nfunction lintMore() {\n}\n```\n")).toThrow("no lintArchive block");
+});
+test("a crash of the lint names its line of the document, in whichever block it is", () => {
+  const crash = (doc: string, jsonl: string) => { try { lintOf(doc)(jsonl, doc); } catch (e) { return lintCrashLine(doc, String((e as Error).stack)); } };
+  expect(crash(LINT, "{}")).toBe(18);
+  const first = LINT.replace("return lintMore(jsonl);", "return null.x;");
+  expect(crash(first, "{}")).toBe(5);
+  expect(lintCrashLine(LINT, "Error: x\n    at other (a.ts:9:1)")).toBeUndefined();
+});
+test("the document's own lint has both functions", async () => {
+  expect(lintBlocks(await docText(IMP)).map((b) => b.text.split("(")[0])).toEqual(["function lintArchive", "function lintReports", "function lintKinds"]);
 });

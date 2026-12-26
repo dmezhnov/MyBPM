@@ -9,7 +9,8 @@
 //
 // `mise test` drives `mcp/mybpm-stand.cjs` against it (MYBPM_STAND=http://127.0.0.1:$PORT): the import cycle
 // (upload → insert → analyze → apply → rollback, cancel), the structure export, the bell, the accounts. The BOs of an
-// uploaded archive appear on apply and disappear on rollback, so bo_find shows what the stand would. A login with the
+// uploaded archive appear on apply and disappear on rollback, so bo_find shows what the stand would; the importer with its
+// rights, modes and rollback is tools/mock-import.ts. A login with the
 // password «secret» answers the token `mock-token-<login>~<n>` (n counts the logins), and that token's session is <login>; any other token is admin@mock.
 // A logout kills the token: every later call with it answers SecurityError «Illegal Session», as an expired session does.
 // The constructor is stateful too: create-bo, the portion save (only addedFieldIds / editedFields / deletedFieldIds change
@@ -19,12 +20,14 @@
 //
 // A mock MyBPM stand: records every request and answers canned DTOs, so two independent clients can be
 // driven over the same recipe and their request streams diffed.
+import { ACTIONS, importer, UNIT_BOS } from "./mock-import.ts";
 import { unzip, zip } from "./zip.ts";
 
-const log: any[] = [];
 const FIELD_IDS = ["fieldAAAAAAAAAA01", "fieldAAAAAAAAAA02", "fieldAAAAAAAAAA03"];
 let generated = 0;
 const out = Bun.argv[2] ?? "requests.jsonl";
+await Bun.write(out, ""); // an older log goes, and its folder is made
+const log = Bun.file(out).writer();
 
 function answer(path: string, params: any, body: any): any {
   if (path.endsWith("/load-bo-groups")) return [{ id: "N50iWQkw0iySlAKo", name: "Бизнес-объект", code: null, orderIndex: 1110000, kind: "MANUAL" }];
@@ -56,8 +59,6 @@ const recoded = { until: 0, boId: "", known: new Set<string>() };
 const fieldIdsOf = (bo: Bo) => new Set<string>([...(bo.fields ?? []).map((x) => x.fieldId), ...(bo.co?.fields ?? []).map((x) => x.coFieldId)]);
 const drafts = new Map<string, { coId: string } & Co>();
 const copyCo = (c: Co): Co => JSON.parse(JSON.stringify(c));
-const imports = new Map<string, { status: string; fileName: string; bos: Bo[]; description: string | null; conflicts?: Record<string, any>; removed?: boolean;
-  instances?: { compositeId: string; boCode: string; name: string; existsOnTarget: boolean; applyMode: string }[] }>();
 // the export baskets (UI-API R4a): BO records by boId, ticked settings kinds, the menu and report baskets as counts
 const boBasket = new Map<string, any>([["USERBO0000000001", { boId: "USERBO0000000001", boName: "Чужой выбор", isStructureExport: true }]]), settingsBasket = new Set<string>(["SCRIPT_SETTINGS"]);
 let menuBasket = 1, reportBasket = 1;
@@ -73,8 +74,10 @@ const widgetCodeOf = (id: string) => { const w = widgetCodes.get(id); return w ?
 const exported = new Map<string, string>(), lagging = new Set<string>();
 const recode = (id: string, old: string | null | undefined) => { if (old && !exported.has(id)) exported.set(id, old); }; // a code never exported yet: the one it had
 // access rights (R5): a group per target; units persist only through orgUnitToAdd / orgUnitToDelete (trap 3)
-const ORG = [{ id: "GROUP00000000001", type: "GROUP", name: "Менеджеры", avatar: null, parentGroupNames: "", email: null },
-  { id: "PERSON0000000001", type: "PERSON", name: "Mock Admin", avatar: null, parentGroupNames: "Все", email: null }];
+const ORG: any[] = [{ id: "GROUP00000000001", type: "GROUP", name: "Менеджеры", avatar: null, parentGroupNames: "", email: null },
+  { id: "GROUP00000000002", type: "GROUP", name: "Аудит", avatar: null, parentGroupNames: "", email: null },
+  { id: "PERSON0000000001", type: "PERSON", name: "Mock Admin", avatar: null, parentGroupNames: "Все", email: "admin@mock" },
+  { id: "DEPART0000000001", type: "DEPARTMENT", name: "Продажи", avatar: null, parentGroupNames: "", email: null }];
 const NAV: any[] = [{ id: "MENU000000000001", code: "mcp_menu", type: "BO", displayName: "Клиенты", iconName: "phosphor:users", parentId: null, orderIndex: 100000 }];
 const filters = new Map<string, any>(); // bracket filter id → {id, boId, brackets}
 /** A record under a bracket tree (UI-API §4 «Record filters»): AND inside, own filters ignored with sub-brackets, siblings by the earlier one. */
@@ -94,33 +97,37 @@ const inBracket = (r: any, b: any): boolean => {
   return b.notType === "NOT" ? !ok : ok;
 };
 const access = new Map<string, any>(), chosen = new Map<string, boolean>();
-const ACTIONS = ["all", "view", "edit", "create", "delete", "archive", "export", "duplicate", "add"];
-const accessOf = (key: string) => {
+// a rule an import opens late: until then it reads as before and a save of it is lost, no error (UI-API §3)
+const opening = new Map<string, number>();
+const unitKey = (u: any) => `${u.type}-${u.id}`;
+const storedAccess = (key: string) => {
+  if (opening.has(key) && Date.now() >= opening.get(key)!) { opening.delete(key); access.delete(key); }
   if (!access.has(key)) access.set(key, Object.fromEntries([...ACTIONS.map((k) => [k, { accessForAll: true, participants: false, authorsField: null,
     fromFields: {}, orgUnitRecordList: [], orgUnitToAdd: [], orgUnitToDelete: [] }]), ["useAll", false]]));
-  return JSON.parse(JSON.stringify(access.get(key)));
+  return structuredClone(access.get(key));
+};
+/** What load-*access-group answers: a user id that is a group's id is stored but not shown. */
+const accessOf = (key: string) => {
+  const g = storedAccess(key), stray = (u: any) => u.type === "PERSON" && ORG.some((x) => x.type === "GROUP" && x.id === u.id);
+  for (const k of ACTIONS) if (g[k]) g[k].orgUnitRecordList = g[k].orgUnitRecordList.filter((u: any) => !stray(u));
+  return g;
 };
 const saveAccess = (key: string, g: any) => {
-  const cur = accessOf(key);
+  const cur = storedAccess(key);
+  if (opening.has(key)) return "";
   for (const [k, v] of Object.entries<any>(g ?? {})) {
     if (!v || typeof v !== "object") { cur[k] = v; continue; }
-    const drop = new Set((v.orgUnitToDelete ?? []).map((u: any) => u.id));
-    const list = [...(cur[k]?.orgUnitRecordList ?? []).filter((u: any) => !drop.has(u.id)), ...(v.orgUnitToAdd ?? [])];
+    const out = new Set([...(v.orgUnitToDelete ?? []), ...(v.orgUnitToAdd ?? [])].map(unitKey));
+    const list = [...(cur[k]?.orgUnitRecordList ?? []).filter((u: any) => !out.has(unitKey(u))), ...(v.orgUnitToAdd ?? [])];
     cur[k] = { ...v, orgUnitRecordList: list, orgUnitToAdd: [], orgUnitToDelete: [] };
   }
   access.set(key, cur); return "";
 };
 const fail = (message: string) => ({ errorType: "RuntimeException", message });
-const openImport = () => [...imports.entries()].find(([, i]) => i.status === "ANALYZED");
-const logRow = (id: string) => { const i = imports.get(id)!; return { id, fileName: i.fileName, description: i.description, status: i.status,
-  canRollback: i.status === "APPLIED" && [...imports.keys()].filter((k) => !imports.get(k)!.removed && imports.get(k)!.status === "APPLIED").pop() === id, newerAppliedImportsCount: 0 }; };
-
-function bosOf(file: Uint8Array): Bo[] {
-  const jsonl = unzip(file).find((e) => e.name.endsWith("/0000001.mybpm"));
-  return new TextDecoder().decode(jsonl?.data).split("\n").filter(Boolean).map((l) => JSON.parse(l))
-    .filter((o) => String(o["@class"]).endsWith(".BoStructDto"))
-    .map((o) => ({ id: nextId("BO"), code: o.code, name: o.name?.rus ?? o.code, boCategory: o.category, kanban: o.kanbanCardTemplates }));
-}
+const importRoute = importer({ bos: bos as Map<string, any>, byCode: (code) => byCode(code) as any, org: ORG, nav: NAV, nextId, fail,
+  ring: (header, body) => { bell.unshift({ id: nextId("NOTE"), header, body, happenedAt: Date.now() }); },
+  rights: { read: storedAccess, keys: () => [...access.keys()], open: (key, late) => { if (late) opening.set(key, Date.now() + SETTLE); else access.delete(key); },
+    set: (key, group) => { opening.delete(key); access.set(key, { ...group, ...Object.fromEntries(ACTIONS.filter((k) => !group[k]).map((k) => [k, { accessForAll: true, participants: false, authorsField: null, fromFields: {}, orgUnitRecordList: [] }])) }); } } });
 
 const unb64 = (s: unknown) => Buffer.from(String(s ?? ""), "base64").toString("utf8");
 
@@ -312,6 +319,7 @@ let logins = 0;
 function mcp(path: string, params: any, body: any, token: string, file?: Uint8Array): any {
   const route = path.replace(/^\/web\//, "");
   if (deadTokens.has(token) && route !== "v2/auth/v3/login") return { errorType: "SecurityError", message: "9hPup1EIc0 :: Illegal Session" };
+  if (/^(import-structure|v2\/struct\/conflict)\//.test(route)) return importRoute(route.split("/").pop()!, params, body, file);
   switch (route) {
     case "v2/auth/v3/login": return unb64(body["cGFzc3dvcmQ="]) === "secret" ? `mock-token-${unb64(body["dXNlcm5hbWU="])}~${++logins}`
       : { errorType: "SecurityError", message: "wrong login or password" };
@@ -320,7 +328,7 @@ function mcp(path: string, params: any, body: any, token: string, file?: Uint8Ar
       const email = token.startsWith("mock-token-") ? token.slice("mock-token-".length).split("~")[0] : "admin@mock";
       return { fio: email === "admin@mock" ? "Mock Admin" : `Mock ${email}`, email, companyCode: "MOCK", companyId: "COMPANY000000001", personId: "PERSON0000000001", language: "RUS", functionCodes: ["A", "B"] };
     }
-    case "v2/business-objects/load-bo-id-by-kind": return "PERSONBO00000001";
+    case "v2/business-objects/load-bo-id-by-kind": return Object.values(UNIT_BOS).find((b) => b.kind === params.kind)?.boId ?? fail("no BO of this kind");
     case "v2/business-objects/load-bo-id-by-code": return byCode(params.boCode)?.id ?? fail(`lKzjTR9WcU :: No bo with code = \`${params.boCode}\``);
     case "v2/business-objects/load-bo-records-by-group-id": return live().map(({ id, name, boCategory }) => ({ id, name, boCategory }));
     // every BO sits in the one group of load-bo-groups; the empty group is listed only here, as on the stand
@@ -331,7 +339,7 @@ function mcp(path: string, params: any, body: any, token: string, file?: Uint8Ar
     case "v2/business-objects/load-business-object-by-id": {
       const bo = boById(params.businessObjectId);
       if (!bo || bo.deleted) return fail("Cgf5V16VU4 :: данный бизнес-объект не существует");
-      return { id: bo.id, code: bo.code, name: bo.name, boCategory: bo.boCategory, kind: "GENERAL", isDictionary: bo.boCategory === "BO_DICTIONARY",
+      return { id: bo.id, code: bo.code, name: bo.name, boCategory: bo.boCategory, kind: "GENERAL", isDictionary: bo.boCategory === "BO_DICTIONARY", chosenAccessRight: !!bo.chosenAccessRight,
         formFields: bo.co ? bo.co.fields.map((x) => ({ fieldId: x.coFieldId, label: x.label, code: x.code, type: x.type, boFieldIds: x.links, tableColToShow: x.tableColToShow ?? null, tableColOrderIndex: x.tableColOrderIndex ?? null }))
           : structuredClone(bo.fields ?? []) };
     }
@@ -353,6 +361,7 @@ function mcp(path: string, params: any, body: any, token: string, file?: Uint8Ar
       if ([...(p.businessObject.formFields ?? []), ...(p.editedFields ?? [])].some((x: any) => x.progressSteps?.some((y: any) => !y.id)))
         return fail("NullPointerException: Cannot invoke \"String.hashCode()\" because \"progressStepId\" is null");
       if (p.businessObject.nameMap?.RUS) bo.name = p.businessObject.nameMap.RUS;
+      if (p.businessObject.chosenAccessRight === true) bo.chosenAccessRight = true; // a portion only turns the lock on
       const lost = (id: string) => bo.id === recoded.boId && Date.now() < recoded.until && !recoded.known.has(id);
       if (bo.co) { // a composite: an edit sets an attribute's registry column (the draft cycle sets none)
         for (const e of p.editedFields ?? []) {
@@ -640,67 +649,6 @@ function mcp(path: string, params: any, body: any, token: string, file?: Uint8Ar
     case "v2/org-unit/load-filtered-persons-v2": return [{ name: "Все", persons: [{ id: "PERSON0000000001", name: "Mock Admin", email: "admin@mock", parentGroupNames: "" }] }];
     case "v2/process-indicator/pre-create-process": return nextId("PROC");
     case "v2/process-indicator/load-state-short": return { isFinished: true, percentage: 100, label: "Готово" };
-    case "import-structure/load-import-state": { const o = openImport(); return { importExists: !!o, importId: o?.[0] ?? null, fileName: o?.[1].fileName ?? null }; }
-    case "import-structure/import-file": {
-      if (openImport()) return fail("an import is already open");
-      const id = nextId("IMP");
-      const got = bosOf(file!); // a BO code Conflict_* stands for an archive naming a group the stand lacks (§5 «Conflicts»)
-      const conflicts = got.some((b) => b.code.startsWith("Conflict_")) ? { CONFLICT00000001: { isResolved: false, selectInstance: { boId: "GROUPBO000000001",
-        exportedOrgUnitType: "GROUP", exportedOrgUnitName: "Архивная группа", exportedOrgUnitId: "GARCHIVE00000001", selectFromIds: [] } } } : {};
-      // the same archive also carries the group's record line and names a user it has no line for (IMPORTS §8 «Инстанции», «XXX»)
-      const instances = Object.keys(conflicts).length ? [{ compositeId: "GROUPBO000000001-GARCHIVE00000001", boCode: "PersonGroup", name: "Архивная группа", existsOnTarget: false, applyMode: "CREATE_ONLY" }] : [];
-      imports.set(id, { status: "UPLOADED", fileName: "upload.mybpm.zip", bos: got, description: null, conflicts, instances });
-      return id;
-    }
-    case "import-structure/insert-file-data": return nextId("PROC");
-    case "import-structure/analyze-file-data": {
-      imports.get(params.importId)!.status = "ANALYZED";
-      bell.unshift({ id: nextId("NOTE"), header: "Анализ импорта завершен", body: "Перейдите к настройкам импорта/экспорта структуры", happenedAt: Date.now() });
-      return nextId("PROC");
-    }
-    case "import-structure/load-import-data": return { status: imports.get(params.importId)?.status, error: null, conflicts: imports.get(params.importId)?.conflicts ?? {} };
-    case "v2/struct/conflict/load-select-instance-table": return { records: ORG.filter((u) => u.type === "GROUP").map((u) => ({ instanceId: u.id, values: [{ fieldId: "F_name", value: u.name, displayValue: u.name }], state: "ALL" })) };
-    case "v2/struct/conflict/resolve-conflicts": for (const r of body) imports.get(params.importId)!.conflicts![r.conflictId].isResolved = true; return null;
-    case "import-structure/load-import-errors": return { errorRecords: [], nextPageId: null };
-    case "import-structure/load-import-bo-infos":
-      return imports.get(body.importId)?.bos.map((b) => ({ importRecordId: `REC${b.id}`, name: b.name, boCategory: b.boCategory,
-        structTypes: b.code.startsWith("Conflict_") ? ["ACCESS_RIGHTS", "STRUCTURE"] : ["STRUCTURE"] }));
-    case "import-structure/load-import-bo-record": {
-      const i = imports.get(params.importId), lost = i?.instances?.length ? [{ id: "PERSONLOST000001", type: "PERSON", name: "XXX XXX" }] : [];
-      return { id: params.recordId, structureInfo: { addedField: [], changedField: [] }, accessRightsInfo: { boAccessRightChange: { accessGroupChange: { after: { edit: { orgUnitRecordList: lost } } } } } };
-    }
-    case "import-structure/load-import-instances": {
-      const all = imports.get(params.importId)?.instances ?? [], codes = [...new Set(all.map((x) => x.boCode))];
-      const bo = params.boCode || codes[0];
-      return { businessObjects: codes.map((c) => ({ boCode: c, boName: c, instanceCount: all.filter((x) => x.boCode === c).length })), instances: all.filter((x) => x.boCode === bo) };
-    }
-    case "import-structure/save-import-instance-mode": {
-      const i = imports.get(params.importId)!;
-      if (i.status !== "ANALYZED") return fail("import instance mode can be changed only before apply");
-      i.instances!.find((x) => x.compositeId === params.compositeId)!.applyMode = params.applyMode; return null;
-    }
-    case "import-structure/save-import-description": imports.get(params.importId)!.description = params.value; return null;
-    case "import-structure/apply-import": {
-      const i = imports.get(params.importId)!;
-      if (Object.values(i.conflicts ?? {}).some((c: any) => !c.isResolved)) return fail("Conflicts have to be resolved before applying");
-      for (const b of i.bos) { const old = byCode(b.code); if (old) old.kanban = b.kanban; else bos.set(b.id, b); } // the same code updates in place
-      i.status = "APPLIED";
-      return { type: "APPLIED" };
-    }
-    case "import-structure/cancel-import": { const i = imports.get(params.importId)!; if (["ANALYZED", "UPLOADED"].includes(i.status)) i.status = "CANCELED"; return null; }
-    case "import-structure/remove-import": imports.get(params.importId)!.removed = true; return null; // soft: load-import-data still answers
-    case "import-structure/load-import-rollback-preview": {
-      const r = logRow(params.importId);
-      return { canRollback: r.canRollback, newerAppliedImportsCount: 0, restoreItems: [],
-        deleteItems: imports.get(params.importId)!.bos.map((b) => ({ action: "DELETE", code: `${b.code}#DICTIONARY`, name: b.name })) };
-    }
-    case "import-structure/rollback-import": {
-      const i = imports.get(params.importId)!;
-      for (const b of i.bos) bos.delete(b.id);
-      i.status = "ROLLED_BACK";
-      return { type: "ROLLED_BACK" };
-    }
-    case "import-structure/load-import-file-records": return [...imports.keys()].filter((id) => !imports.get(id)!.removed).reverse().map(logRow);
     case "struct/load-bo-export-records": return [...boBasket.values()];
     case "struct/count-menu-export-records": return menuBasket;
     case "struct/count-settings-export-kinds": return settingsBasket.size;
@@ -927,8 +875,8 @@ async function serve(req: Request): Promise<Response> {
       for (const k of new Set(url.searchParams.keys())) { const all = url.searchParams.getAll(k); form[k] = all.length > 1 ? all : all[0] as any; }
     } else payload = await req.json().catch(() => ({}));
     const params = payload.params_Lr1oSgwPR8 ?? form, body = payload.body_o1nhHUG480 ?? {};
-    log.push({ path: url.pathname.replace(/^\/web/, ""), params, body });
-    await Bun.write(out, log.map(l => JSON.stringify(l)).join("\n") + "\n");
+    log.write(JSON.stringify({ path: url.pathname.replace(/^\/web/, ""), params, body }) + "\n");
+    await log.flush();
     if (url.pathname === "/web/struct/export-company-structure")
       return new Response(exportZip(), { headers: { "Content-Type": "application/zip", "Content-Disposition": 'attachment; filename="MyBPM-export-MOCK.mybpm.zip"' } });
     const special = Bun.env.MOCK_MCP ? mcp(url.pathname, params, body, req.headers.get("token") ?? "", file) : undefined;
