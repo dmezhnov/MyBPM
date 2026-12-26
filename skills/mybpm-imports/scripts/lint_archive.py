@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-# Python port of `lintArchive` (MYBPM-IMPORTS.md 0.10) with the command line of lint-archive.js — for a chat
+# Python port of `lintArchive` and `lintReports` (MYBPM-IMPORTS.md 0.10, 0.10b) with the command line of lint-archive.js — for a chat
 # that runs Python but no JavaScript. Same input, same output lines, same exit code as lint-archive.js.
 # Run: python3 lint_archive.py <archive.mybpm.zip> [MYBPM-IMPORTS.md | references/] [--source <the export it amends>]
 #      (Python >= 3.8, standard library only; exit 1 while a defect line is left)
 #
-# Hand-written, NOT generated: after a change of `lintArchive` in MYBPM-IMPORTS.md 0.10 port it here line by
+# Hand-written, NOT generated: after a change of either function in MYBPM-IMPORTS.md port it here line by
 # line, run `mise run lint-parity` (the JS lint and this port on the same fuzzed archives, outputs must be
 # equal) and then set the marker below to the hash `mise test` prints. The helpers mimic the JavaScript the
 # lint is written in: object key order, truthiness, String(), JSON.stringify, ===, <, + and Math.max on
 # anything a broken archive may carry, so both lints print the same bytes.
-# lintArchive sha256: 8feca98305e3
+# lintArchive sha256: ee068fcb4e4f
 import json
 import math
 import os
@@ -135,11 +135,18 @@ def _idx(k):
     return isinstance(k, str) and re.fullmatch(r"0|[1-9][0-9]*", k) is not None and int(k) < 2 ** 32 - 1
 
 
+def _units(o):  # a string as JavaScript indexes it, by UTF-16 units: an astral character is two; a list as it is
+    if isinstance(o, list) or not any(c > "\uffff" for c in o):
+        return o
+    b = _u16(o)
+    return [b[i:i + 2].decode("utf-16-be", "surrogatepass") for i in range(0, len(b), 2)]
+
+
 def keys(o):  # Object.keys: integer-like keys first, ascending, then the rest in insertion order
     if isinstance(o, dict):
         return sorted((k for k in o if _idx(k)), key=int) + [k for k in o if not _idx(k)]
     if isinstance(o, (list, str)):
-        return [str(i) for i in range(len(o))]
+        return [str(i) for i in range(len(_units(o)))]
     return []
 
 
@@ -158,6 +165,7 @@ def g(o, *ks):  # o?.k1?.k2 …
         if isinstance(o, dict):
             o = o.get(k, U)
         elif isinstance(o, (list, str)):
+            o = _units(o)
             o = len(o) if k == "length" else o[int(k)] if _idx(k) and int(k) < len(o) else U
         else:
             return U
@@ -364,11 +372,260 @@ def T(rx, v):  # rx.test(v)
     return rx.search(s(v)) is not None
 
 
+def jslice(x, a, b):  # x.slice(a, b) of a string
+    return "".join(_units(x)[a:b])
+
+
+def lint_reports(of, bos, acc, err, few, isRef, ID, TYPES, SRC):  # lintReports of 0.10b: report lines (§1 "Reports"); the helpers are those of lint_archive, which calls it; the second argument of err = what the line is about, for its fold against the source
+    reps, groups = of("ReportStructDto"), of("ReportGroupStructDto")
+
+    def low(x):
+        return js_trim(s(nn(x, ""))).lower()
+
+    def yes(v):
+        return v is True or v == "true"
+
+    def parsed(v):
+        try:
+            return jparse(v) if isinstance(v, str) else None
+        except (ValueError, RecursionError):
+            return None
+
+    COLT = R("^(INPUT_(TEXT|PHONE|EMAIL|NUMBER|TEXT_LANG)|TEXTAREA(_LANG)?|TIME|FULL_DATE|YEAR(_AND_MONTH)?|DATE|PERIOD(_TIME)?|CHECKBOX|DROPDOWN_SINGLE|RADIO_BUTTON_GROUP|GEO_POINT|LINK)$")  # what may be a column
+    TEXT, NUM, ANY = R("^(INPUT_(TEXT|PHONE|EMAIL)|TEXTAREA)$"), R("^(TOTAL|(AVERAGE|MAX|MIN)_VALUE)$"), R("^((FIRST|LAST)_VALUE|(ELEMENT|UNIQUE)_COUNT)$")  # totalGroupType of a number, of any field
+    COND = R("^(INPUT_(TEXT|PHONE|EMAIL|TEXT_LANG)|TEXTAREA(_LANG)?|DROPDOWN_SINGLE|BO|CO)$")
+    for gr in groups:
+        if not yes(g(gr, "isGeneral")) and not seq(g(gr, "groupKey"), low(g(gr, "name"))):
+            err(f'report group «{s(g(gr, "name"))}»: groupKey "{s(g(gr, "groupKey"))}", must be "{low(g(gr, "name"))}" (§1 "Reports")', [gr])
+    for r in reps:
+        t, none, dead, odd = f"report {s(g(r, 'reportCode'))}", {}, {}, {}  # a defect → its columns: no report at all / a report that never opens / other than asked
+
+        def put(m, d, *k):
+            m.setdefault(d, []).extend(k)
+
+        cs = [(nn(g(c, "code"), k), c) for k, c in ents(g(r, "reportColumns"))]
+        on = [*[x for x in reps if seq(g(x, "reportCode"), g(r, "reportCode"))],
+              *[p for _, c in cs for p in ([g(c, "boCode"), g(c, "attribute", "fieldCode")], s(nn(g(c, "linkWithParentBo"), "")).split("__del__"))]]
+
+        def say(m, tail):
+            if m:
+                err(f"{t}: {'; '.join(f'column {few(ks)}: {d}' if ks else d for d, ks in m.items())}{tail} (§1 \"Reports\")", on)
+
+        main = [c for _, c in cs if yes(g(c, "mainColumn"))]
+        top = g(main[0], "boCode") if main else U
+        shown, order = [k for k, c in cs if yes(g(c, "actual")) and yes(g(c, "showInTable"))], [s(g(c, "orderIndex")) for _, c in cs if not nul(g(c, "orderIndex"))]
+        for k in ("reportCode", "reportName"):
+            if not tr(g(r, k)):
+                put(none, f"no {k}")
+        if find(reps[::-1], lambda x: seq(g(x, "reportCode"), g(r, "reportCode"))) is not r:
+            put(none, "a later line has the same reportCode")
+        if len(main) != 1:
+            put(none, f"{len(main)} columns with mainColumn true, not one")
+        if cs and not shown:
+            put(dead, "no column is shown")
+        if len(set(order)) < len(order):
+            put(odd, "equal orderIndex, any order of the columns")
+        for k, c in cs:
+            a, b = g(c, "attribute"), g(c, "boCode")
+            bo, fc, aty = find(bos, lambda x: seq(g(x, "code"), b)), g(a, "fieldCode"), g(a, "fieldType")
+            f = g(bo, "dynamicFields", fc)
+            ty, fn, link = nn(g(f, "type"), aty), g(c, "totalGroupType"), s(nn(g(c, "linkWithParentBo"), ""))
+            pb, pf = (link.split("__del__") + [U])[:2]
+            pfs = g(find(bos, lambda x: seq(g(x, "code"), pb)), "dynamicFields")
+            for w, x in (("title", g(c, "title")), ("boCode", b), ("attribute.fieldCode", fc)):
+                if not tr(x):
+                    put(none, f"no {w}", k)
+            if nul(g(c, "columnType")) or T(R("^(FORMULA|BUNDLE|NESTING)$"), g(c, "columnType")):
+                put(none, f"columnType {s(g(c, 'columnType'))}, not BO", k)
+            if nul(aty):
+                put(dead, "no attribute.fieldType", k)
+            if nul(g(c, "orderIndex")):
+                put(dead, "no orderIndex", k)
+            for w in ("actual", "showInTable"):
+                if nul(g(c, w)):
+                    put(odd, f"no {w}, so it is left out", k)
+            if bo is not U and tr(fc) and not tr(f):
+                put(dead, f"{s(b)} has no field {s(fc)} (a system field is no column)", k)
+            elif isRef({"type": ty}):
+                put(dead, f'a link is no column - take a field of the BO it leads to: its boCode, isNestedBo true, linkWithParentBo "{s(b)}__del__{s(fc)}"', k)
+            elif T(TYPES, ty) and not T(COLT, ty):
+                put(dead, f"a {s(ty)} is no column", k)
+            elif tr(f) and T(TYPES, aty) and not seq(aty, ty) and not (T(TEXT, ty) and T(TEXT, aty)):
+                put(odd, f"fieldType {s(aty)}, the field is {s(ty)} - raw values or a report that never opens", k)
+            if yes(g(c, "isNestedBo")) and not link:
+                put(none, "isNestedBo without linkWithParentBo", k)
+            elif not link and tr(b) and tr(top) and not seq(b, top):
+                put(dead, f'a field of {s(b)} without isNestedBo and linkWithParentBo "<parent boCode>__del__<its link field>"', k)
+            elif link and not tr(pf):
+                put(dead, f'linkWithParentBo "{link}" is not "<parent boCode>__del__<its link field>"', k)
+            elif link and tr(g(pfs, pf)) and not isRef(g(pfs, pf)):
+                put(dead, f"{pf} of {pb} is no link", k)
+            elif link and tr(pfs) and not (g(pfs, pf, "type") == "CO" or seq(g(pfs, pf, "boRefStruct", "boInfo", "code"), b)):
+                put(odd, f"{pf} of {pb} is no link to {s(b)}, the stand may take another", k)
+            if T(NUM, fn) and tr(ty) and ty != "INPUT_NUMBER":
+                put(dead, f"{s(fn)} on a {s(ty)}, numbers only", k)
+            for x in [g(c, "totalFilter"), *[g(y, "filter") for y in vals(g(c, "numericTotalList"))]]:
+                for d in [d for y in it(g(parsed(x), "brackets")) for d in it(g(y, "dynamicFilters"))]:
+                    if T(COND, g(d, "type")):
+                        put(dead, f"a total with a {s(g(d, 'type'))} condition - number, date and checkbox only", k)
+        rf = g(r, "reportFilter")
+        by, st, ps = g(rf, "sortColumnCode"), g(rf, "sortType"), g(rf, "parameters")
+        q = parsed(ps)
+        if tr(by) and not includes(shown, by):
+            put(dead, f"sorted by {s(by)}, no shown column")
+        elif tr(by) and not tr(st):
+            put(odd, "sortColumnCode without sortType, not sorted")
+        if tr(ps) and isinstance(ps, str) and not has(q, "brackets"):
+            put(odd, "reportFilter.parameters is no JSON text with brackets, not filtered")
+        if g(q, "boId") == "boId":
+            put(odd, f'"boId":"boId" in the filter, every later export leaves the report out - write "{s(top)}"')
+        for b in it(g(q, "brackets")):
+            ds = it(g(b, "dynamicFilters"))
+            if len(ds) > 1 or it(g(b, "brackets")):
+                put(dead, "a filter bracket with two conditions or a bracket inside - one condition each, side by side")
+            for d in ds:
+                n, w = f"filter condition {s(nn(g(d, 'columnId'), g(d, 'label')))}", "" if g(d, "isEmptyValue") is True else g(d, "type")  # «is empty» takes no value
+                if not tr(g(d, "fieldId")):
+                    put(dead, f"{n} without fieldId")
+                elif not T(ID, g(d, "fieldId")):
+                    put(odd, f"{n}: fieldId {s(g(d, 'fieldId'))} is no field id, no rows")
+                if not tr(g(d, "columnId")):
+                    put(odd, f"{n} without columnId, ignored")
+                if w == "INPUT_NUMBER" and (nul(g(d, "numberFrom")) or nul(g(d, "numberTo")) or lt(g(d, "numberTo"), g(d, "numberFrom"))):
+                    put(odd, f"{n} needs numberFrom ≤ numberTo, ignored")
+                if T(R("^(FULL_)?DATE$"), w) and not tr(g(d, "dateFrom")):
+                    put(odd, f"{n} without dateFrom, ignored")
+                if w == "DROPDOWN_SINGLE" and not T(ID, g(d, "value")):
+                    put(odd, f"{n}: value {s(g(d, 'value'))} is no option id, no rows")
+        gk = g(r, "groupKey")
+        if not tr(gk):
+            put(odd, "no groupKey, the report is in no list")
+        elif gk != "GENERAL" and not seq(gk, low(gk)):
+            put(odd, f'groupKey "{s(gk)}", must be "{low(gk)}"')
+        half = tr(g(r, "accessGroup")) != yes(g(r, "hasAccessRights"))
+        if any(seq(g(x, "reportCode"), g(r, "reportCode")) and yes(g(x, "hasAccessRights")) and g(x, "accessGroup", "denyAll") is True for x in of("ReportStructDto", SRC)):
+            if half or not tr(g(r, "accessGroup")):
+                err(f'REMINDER {t}: closed in the export, the lock is not whole here - the report stays closed; an opening the user asked for is "hasAccessRights": true, "accessGroup": {{"denyAll": false, "view": {{"denyAll": false}}}} (§1 "Reports")', [r])
+        elif half:
+            put(odd, f"{'accessGroup without hasAccessRights true' if tr(g(r, 'accessGroup')) else 'hasAccessRights true without accessGroup'}, open to EVERYONE")
+        say(none, " - the apply creates no report and says nothing")
+        say(dead, " - the report never opens")
+        say(odd, "")
+        if tr(gk) and gk != "GENERAL" and not any(low(g(x, "groupKey")) == low(gk) for x in [*groups, *of("ReportGroupStructDto", SRC)]):
+            err(f'REMINDER {t}: no line of its group «{s(gk)}» - right only when the group is on the stand, else no report is created (§1 "Reports")', [r])
+
+        def shut(x):
+            return g(x, "view", "denyAll") is True
+
+        leak = []
+        for _, c in [] if shut(g(r, "accessGroup")) else cs:
+            al, fc = find(acc, lambda x: seq(g(x, "boCode"), g(c, "boCode"))), g(c, "attribute", "fieldCode")
+            leak += [g(c, "boCode")] if shut(g(al, "boAccessStruct")) else [f"{s(g(c, 'boCode'))}.{s(fc)}"] if shut(g(al, "fieldAccessStructMap", fc, "accessGroupStruct")) else []
+        if leak:
+            err(f'REMINDER {t}: shows {few(leak)}, closed in this file, to everyone who sees the report - close the report too, or name it in the report (§1 "Reports")',
+                [r, *[x for x in acc if any(seq(g(c, "boCode"), g(x, "boCode")) for _, c in cs)]])
+    far = [g(c, "boCode") for r in reps for c in vals(g(r, "reportColumns")) if tr(g(c, "boCode")) and not any(seq(g(x, "code"), g(c, "boCode")) for x in bos)
+           and not (g(c, "boCode") == "Person" and T(R("^(surname|name)$"), g(c, "attribute", "fieldCode")))]  # surname and name of the built-in Person are known
+    if far:
+        err(f'REMINDER reports: no BO line of {few(far)} here, field codes and types not checked - check them on the stand, a wrong one gives a report that never opens (§1 "Reports")', reps)
+
+
+def lint_kinds(L, KP, SRC, doc, cls, err):  # lintKinds of 0.10c: the kind of every value by the marks of 0.4b
+    SETS = {}
+    for l in s(nn(doc, "")).split("\n"):
+        m = R(r"^=([A-Z_]+) (\S+)$").search(l)
+        if m:
+            SETS[m.group(1)] = m.group(2).split("|")
+    NUMBER, NONULL, FLAG = R(r"^ *([+-]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?)? *$"), R("^(boFieldCodes|dynamicFields|fieldTabs|orgUnitIds)$"), R("^(true|false|True|False|TRUE|FALSE|)$")
+    LOST = {"BoStructDto": "the BO", "AccessStructDto": "the rights, a new BO comes in open to EVERYONE", "BoScriptVersionsStructDto": "every hook, field script and method", "ScriptDefStructDto": "the script's body, it runs empty", "BoProcessVersionsStructDto": "every figure, arrow and run way", "MenuItemStructDto": "the menu item", "ReportStructDto": "the report", "HolderAccessSliceDto": "the right", "ExportStructInstanceDto": "the record"}
+    WORDS = {"": "a text", "?": "true or false", "#": "a whole number", "~": "a number", "{": "an object {}", "[": "a list []"}
+
+    def want(k):
+        if k[:1] in WORDS:
+            return WORDS[k[:1]]
+        return f"a value of {k} (0.4b)" if len(SETS[k]) > 9 else f"one of {', '.join(SETS[k])}"
+
+    def fits(v, k):
+        if v is None:
+            return True
+        if k[:1] == "{":
+            return isinstance(v, dict)
+        if k[:1] == "[":
+            return isinstance(v, list)
+        if isinstance(v, (dict, list)):
+            return False
+        if k == "":
+            return True
+        if k == "?":
+            return not isinstance(v, str) or T(FLAG, v)
+        if k in ("#", "~"):
+            return not isinstance(v, bool) and T(NUMBER, s(v)) and (k == "~" or abs(num(v)) <= 2147483647)
+        return k not in SETS or (isinstance(v, str) and v in SETS[k])  # a number is taken as the position in the set
+
+    def wrongIn(o):  # [place and key, path, value, the kind it must have; None = a null member]
+        c, out = cls(o), []
+
+        def go(x, p, at):
+            here = KP[f"{c} {p}"]
+            for k, w in ents(x):
+                if k not in here:
+                    continue
+                v, mark, t, i = s(w).split(".")[-1] if k == "@class" else w, here[k], at + k, f"{c} {p} {k}"
+                kind = mark[1:] if mark[:1] == "=" else mark
+                if not fits(v, kind):
+                    out.append([i, t, v, kind])
+                    continue
+                if v is None or kind[:1] not in ("{", "["):
+                    continue
+                inner, many = kind[1:-1], f"{c} {k}.*" in KP
+                nxt = f"{k}.*" if many else k if f"{c} {k}" in KP else None
+                if kind[0] == "{" and not many and not inner:
+                    if nxt is not None:
+                        go(v, nxt, f"{t}.")
+                    continue
+                for n, y in ents(v):
+                    if y is None:
+                        if T(NONULL, k):
+                            out.append([i, f"{t}.{n}", y, None])
+                    elif inner:
+                        if not fits(y, inner):
+                            out.append([i, f"{t}.{n}", y, inner])
+                    elif nxt is not None:
+                        if fits(y, "{}"):
+                            go(y, nxt, f"{t}.{n}.")
+                        else:
+                            out.append([i, f"{t}.{n}", y, "{}"])
+        if f"{c} " in KP:
+            go(o, "", "")
+        return out
+
+    def key(w):
+        return f"{w[0]} {jj(w[2])}"
+
+    own = {key(w) for o in SRC for w in wrongIn(o)}
+    for i, o in enumerate(L):
+        al = [w for w in wrongIn(o) if key(w) not in own]
+        bad, nl = [w for w in al if w[3] is not None], [w for w in al if w[3] is None]
+        name = nn(g(o, "code"), nn(g(o, "menuItemCode"), nn(g(o, "ownerBoInfo", "code"), nn(g(find(L, lambda x: cls(x) == "BoStructDto" and seq(g(x, "oldId"), g(o, "oldId"))), "code"), nn(g(o, "reportCode"), nn(g(o, "boCode"), nn(g(o, "compositeId"), "")))))))
+        t = f"line {i + 1} ({cls(o)} {s(name)})"
+
+        def more(a):
+            return f"; … {len(a) - 8} more" if len(a) > 8 else ""
+        if nl:
+            err(f'FATAL {t}: null as a member - {", ".join(w[1] for w in nl[:8])}{more(nl)}: the analysis of the whole archive fails (§8 "One value of the wrong kind")')
+        if bad:
+            err(f'{t}: {"; ".join(f"{p} {jslice(jj(v), 0, 40)}, must be {want(k)}" for _, p, v, k in bad[:8])}{more(bad)} - the import drops the WHOLE line without a word: {LOST.get(cls(o), "all it holds")} (§8 "One value of the wrong kind")', [o])
+
+
 def lint_archive(jsonl, doc=None, meta=U, source=U):
     """jsonl = the whole text of data-*/0000001.mybpm, doc = the whole text of MYBPM-IMPORTS.md, meta = the text
     of data-*/metadata.mybpm when you have it, source = the 0000001.mybpm text of the export this file amends"""
-    out, L = [], []
-    err = out.append
+    out, L, ON = [], [], {}
+
+    def err(x, on=None):  # on = what the line is about: archive lines and [BO code, field code] pairs, for the source block at the end
+        out.append(x)
+        if on is not None:
+            ON[x] = on
 
     def fatal(x):
         err("FATAL " + x)
@@ -396,8 +653,15 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
     def cls(o):
         return s(g(o, "@class")).split(".")[-1]
 
-    def of(c):
-        return [o for o in L if cls(o) == c]
+    def of(c, lines=L):
+        return [o for o in lines if cls(o) == c]
+
+    SRC = []  # the lines of the export this file amends
+    for l in s(source).rstrip(_WS).split("\n") if tr(source) else []:
+        try:
+            SRC.append(jparse(l))
+        except (ValueError, RecursionError):
+            continue
 
     bos = of("BoStructDto")
 
@@ -434,10 +698,10 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
     CHK, TABS, TAB = (R("^is_[a-z0-9]+(_[a-z0-9]+)*$"), "is_*"), (R("^tabs(_[a-z0-9]+)*$"), "tabs / tabs_*"), (R("^tab_[a-z0-9]+(_[a-z0-9]+)*$"), "tab_*")
     RM, DEF_ICON, DV = R("^(STRIKETHROUGH|HIDE|DISCONNECT)$"), [], []
     for i, o in enumerate(L):
-        if not T(R(r"^kz\.greetgo\.mybpm\.reg\.structure\.model\.(dto\.\w+|access\.AccessStructDto)$"), g(o, "@class")):
+        if not T(R(r"^kz\.greetgo\.mybpm\.reg\.structure\.model\.(dto\.\w+|access\.(AccessStructDto|HolderAccessSliceDto))$"), g(o, "@class")):
             fatal(f"line {i + 1}: @class {s(g(o, '@class'))} — copy it from its template (0.9 rule 4)")
     groups, order, gcodes = of("BoGroupStructDto"), set(), set()
-    noBo = not bos and (menu or gm or of("CompanySettingsStructDto"))  # menu lines, global methods or company settings alone (§5d, §5e)
+    noBo = not bos and (menu or gm or any(of(c) for c in ("CompanySettingsStructDto", "ReportStructDto", "AccessStructDto", "HolderAccessSliceDto")))  # menu lines, global methods, company settings, reports or rights alone (§1, §5d, §5e, §7)
     BUILT = {"Person": "PERSON", "Department": "DEPARTMENT", "PersonGroup": "PERSON_GROUP"}  # a built-in BO's line sits in no group (§6 «Built-in BOs»)
     isBuilt = lambda c: isinstance(c, str) and c in BUILT
     if not noBo and not groups and (not bos or any(not isBuilt(g(x, "code")) for x in bos)):
@@ -487,9 +751,88 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
                     err(f"rights of {s(g(a, 'boCode'))}: tab rule {k}.{t} names no tab of a TAB_GROUP of {s(g(a, 'boCode'))} (§7)")
     if acc:
         err(f"REMINDER rights lines of {join([g(a, 'boCode') for a in acc], ', ')}: name each one's case in the report — an amendment (the source archive's line, changed only where asked), a new BO (always a line; orgUnitIds only ids the user gave), a blind update (only when the user asked to change rights, and the whole set) (0.9 rule 10)")
-    bare = [g(b, "code") for b in bos if g(b, "category") != "BO_COMPOSITE" and not any(seq(g(a, "boCode"), g(b, "code")) for a in acc)]
+    bareBos = [b for b in bos if g(b, "category") != "BO_COMPOSITE" and not any(seq(g(a, "boCode"), g(b, "code")) for a in acc)]
+    bare = [g(b, "code") for b in bareBos]
     if bare:
         err(f"REMINDER {join(bare, ', ')}: no rights line — right only for a blind update of a BO already on the stand; a new BO always carries one, the all-open line of 0.8a step 6 when the task says nothing about rights (0.9 rule 10)")
+
+    def few(a):
+        u = uniq(a)
+        return join(u[:8], ", ") + (", …" if len(u) > 8 else "")
+
+    idle = [f"{s(g(a, 'boCode'))}.{k}.{t}" for a in acc if not any(seq(g(b, "code"), g(a, "boCode")) for b in bos) for k, v in ents(g(a, "fieldAccessStructMap")) for t in keys(nn(g(v, "tabAccessStructMap"), {}))]
+    if idle:
+        err(f"REMINDER tab rules {few(idle)}: no BO line of that BO in the file - the stand ignores them without a word, the tabs keep the rules they have: to change one, carry the BO line with its TAB_GROUP, else say so in the report (§8)")
+    opened = [g(b, "code") for b in bareBos if ents(g(b, "nativeFields")) or any(g(f, "type") == "TAB_GROUP" for f in vals(g(b, "dynamicFields")))]
+    if opened:
+        err(f'REMINDER {few(opened)}: on the stand already? Without a rights line the apply opens to EVERYONE each tab and system field of these BO lines that is closed there, and no rollback closes it: amend an export taken WITH "Права доступа", or name in the report what to close again (0.9 rule 10, §8)')
+    for a in acc:  # the rule of a system field is lost whatever the rights line says
+        nat = g(find(bos, lambda b: seq(g(b, "code"), g(a, "boCode"))), "nativeFields")
+        shut = [k for k, v in ents(g(a, "fieldAccessStructMap")) if tr(g(nat, k)) and any(g(v, "accessGroupStruct", x, "denyAll") is True for x in ("view", "edit"))]
+        if shut:
+            err(f"REMINDER rights of {s(g(a, 'boCode'))}: the rule of system field {few(shut)} does not arrive while the BO line carries the field, everyone sees it after the apply: leave the field out of the BO line, or name in the report what to close again (0.12)")
+
+    def loose(t, o, ps):  # without the top-level denyAll of its struct only the rule of `all` acts
+        bad = [p for p, x in ps if tr(x) and g(x, "denyAll") is not True and g(x, "all", "denyAll") is not True and any(g(v, "denyAll") is True for v in vals(x))]
+        if bad:
+            err(f'{t}: {few(bad)} closed without the top-level "denyAll": true of the same struct - open to EVERYONE after the apply, though the constructor shows the lock (§7)', [o])
+
+    for a in acc:
+        loose(f"rights of {s(g(a, 'boCode'))}", a, [("the BO", g(a, "boAccessStruct")), *[x for k, v in ents(g(a, "fieldAccessStructMap")) for x in [(f"field {k}", g(v, "accessGroupStruct")), *[(f"tab {k}.{c}", y) for c, y in ents(g(v, "tabAccessStructMap"))]]]])
+    for m in menu:
+        loose(f"menu {s(g(m, 'menuItemCode'))}", m, [("the item", g(m, "accessGroup"))])
+    for r in of("ReportStructDto"):
+        loose(f"report {s(g(r, 'reportCode'))}", r, [("the report", g(r, "accessGroup"))])
+    # units: each one named in a right needs a line of its own, and that line the source ACCESS_RIGHTS
+    UK = {"Person": "P", "PersonGroup": "G", "Department": "D"}
+    unitLines = [r for r in of("ExportStructInstanceDto") if isBuilt(g(r, "boCode"))]
+    known = {f"{UK[g(r, 'boCode')]}-{s(g(r, 'compositeId')).split('-')[-1]}" for r in unitLines}
+
+    def unitsIn(o):
+        r = []
+        for k, v in ents(o) if isinstance(o, (dict, list)) else []:
+            r += [s(x) for x in it(v)] if k == "orgUnitIds" else unitsIn(v)
+        return r
+
+    for t, o in [*[(g(a, "boCode"), [g(a, "boAccessStruct"), g(a, "fieldAccessStructMap")]) for a in acc], *[(f"menu {s(g(m, 'menuItemCode'))}", g(m, "accessGroup")) for m in menu],
+                 *[(f"report {s(g(r, 'reportCode'))}", g(r, "accessGroup")) for r in of("ReportStructDto")]]:
+        us, uid = unitsIn(o), R("^[GPD]-[A-Za-z0-9@~]{16}$")
+        odd, lack = [u for u in us if not T(uid, u)], [u for u in us if T(uid, u) and u not in known]
+        if odd:
+            err(f'units in the rights of {s(t)}: {few(odd)} - an id is "G-<group id>", "P-<user id>" or "D-<department id>"; with one of another form the apply ignores the whole rights line without a word (§8 "Unit lines")')
+        if lack:
+            err(f'units in the rights of {s(t)}: {few(lack)} - no unit line (ExportStructInstanceDto), the apply drops them from the right without a word (§8 "Unit lines")')
+
+    def origin(r):
+        return [g(x, "sourceType") for x in it(g(r, "sources"))]
+
+    fresh = [r for r in unitLines if not any(T(R("^(ACCESS_RIGHTS|SETTINGS)$"), x) for x in origin(r))]
+    bald, side = [g(r, "compositeId") for r in fresh if not origin(r)], [g(r, "compositeId") for r in fresh if origin(r)]
+    if bald:
+        err(f'unit lines {few(bald)}: no sources - the apply writes them as NEW records over the living users / groups, and a rollback deletes those; "sources":[{{"sourceType":"ACCESS_RIGHTS"}}] (§8 "Unit lines")')
+    if side:
+        err(f'REMINDER unit lines {few(side)}: only SCRIPT / DEFAULT_VALUE in sources - in the company they came from the apply writes over the living user / group and a rollback deletes it: add {{"sourceType":"ACCESS_RIGHTS"}} beside them (§8 "Unit lines")')
+    # a package of rights (§7): a line the stand cannot read or place is skipped, and the right it stood for is taken away
+    slices = of("HolderAccessSliceDto")
+    ANCHOR = {"BO": ["boCode"], "FIELD": ["boCode", "fieldCode"], "TAB": ["boCode", "fieldCode", "tabCode"], "REPORT": ["entityCode"], "MENU": ["entityCode"]}
+    for p in slices:
+        t, pk, hk, want = f"right {s(g(p, 'rowId'))}", g(p, "placeKind"), g(p, "holderKeyKind"), "EMAIL" if g(p, "holderType") == "PERSON" else "NAME"
+        w = [f"no {k}" for k in (ANCHOR.get(pk, []) if isinstance(pk, str) else []) if not tr(g(p, k))]
+        idf(t, g(p, "rowId"))
+        if nul(pk):
+            fatal(f"{t}: no placeKind - the analysis of the whole archive fails (§7)")
+        if nul(g(p, "accessType")):
+            w.append("no accessType")
+        if nul(g(p, "holderType")):
+            w.append("no holderType")
+        if not seq(hk, want) and hk != "EXTERNAL_ID":
+            w.append(f"holderKeyKind {s(hk)}, not {want}")
+        if not tr(g(p, "holderKey")):
+            w.append("no holderKey")
+        if w:
+            err(f"{t}: {'; '.join(w)} - the stand skips the line, and its holder loses that right (§7)")
+    if slices:
+        err(f'REMINDER package of rights of {few([g(p, "holderKey") for p in slices])}: applied as it is it takes away every right these holders have ANYWHERE in the company and the package does not list: list all they must keep, or tell the user to choose "Только добавление" for every object on the import screen (§7)')
     if len(bos) > 6 and len(groups) < 2:
         err(f"{len(bos)} BOs in one group — 2–4 groups by theme (0.2 step 1)")
     NOT_DYN = R("^(BUTTON|IFRAME|CAPTCHA|SIGNATURE|CURRENT_.*|CREATED_.*|LAST_MODIFIED_.*|OPEN_COUNT|PARTICIPANTS)$")
@@ -512,20 +855,14 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
         miss = [k for k in BOK if k not in bo and not (k == "instanceViewType" and cat == "BO_PANEL") and not (k == "boGroupOldId" and isBuilt(b))]
         if miss:
             err(f"{bs}: keys missing — {', '.join(miss)}; ship every key of 0.4 (0.9 rule 6)")
-        if not T(R("^BO(_DICTIONARY|_PANEL|_COMPOSITE|_PROCESS)?$"), cat):
-            fatal(f"{bs}: category {s(cat)} — BO, BO_DICTIONARY, BO_PANEL, BO_COMPOSITE or BO_PROCESS (0.17)")
+        if nul(cat):
+            fatal(f"{bs}: no category — BO, BO_DICTIONARY, BO_PANEL, BO_COMPOSITE or BO_PROCESS (0.17)")
         if isBuilt(b) and not seq(g(bo, "kind"), BUILT[b]):
             fatal(f'{bs}: a built-in BO\'s code — its line must carry "kind": "{BUILT[b]}": without kind the import erases the BO\'s kind and breaks the company, a BO of your own with this code dies «Несоответствие типов объектов» (§6 «Built-in BOs»)')
         if isBuilt(b) and "boGroupOldId" in bo:
             err(f"{bs}: a built-in BO sits in no group — no boGroupOldId on its line (§6 «Built-in BOs»)")
         if not isinstance(g(bo, "name", "rus"), str):
             err(f'{bs}: name is not {{"rus": "…"}} (0.4)')
-        for k in ["bos", "printForms", "dictionaryFields"]:
-            if k in bo and not isinstance(bo[k], list):
-                err(f"{bs}.{k}: must be a list [] (0.9 rule 5)")
-        for k in ["name", "recordName", "staticValue", "boTabs", "dynamicFields", "nativeFields", "kanbanCardTemplates", "timelineTemplates", "calendarCardTemplates", *W]:
-            if k in bo and not isinstance(bo[k], dict):
-                err(f"{bs}.{k}: must be an object {{}}, not {s(jj(bo[k]))} — the stand drops the whole BO (0.9 rule 5)")
         if not isBuilt(b) and not any(seq(g(x, "oldId"), g(bo, "boGroupOldId")) for x in groups):
             fatal(f"{bs}: boGroupOldId names no group line (0.7)")
         def tabView(p):  # §7
@@ -653,8 +990,8 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
             idf(t, g(f, "newId"))
             if T(NOT_DYN, ty):
                 fatal(f"{t}: {s(ty)} is a widget or system field — its own map (0.9 rule 13)")
-            elif not T(TYPES, ty):
-                fatal(f"{t}: type {s(ty)} is not a field type (§3 «Field types»)")
+            elif nul(ty):
+                fatal(f"{t}: no type (§3 «Field types»)")
             skip = ("gridPosition", "removeType") if cat == "BO_COMPOSITE" else ("removeType", "inMigrationTimezoneMinutes") if cat == "BO_PROCESS" and k == "PROCESS_STATUS" else ()
             ms = ", ".join(x for x in FK if not has(f, x) and x not in skip)
             if ms:
@@ -785,8 +1122,8 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
                 if not tr(g(f, "gridPosition")) and not (cat == "BO_PROCESS" and k == "PROCESS_STATUS" and not tr(g(tp, "tabGroupCode"))):
                     err(f"{t}: no gridPosition (0.8)")
             if not isRef(f):
-                if keys(nn(g(f, "linkedCoSettings"), {})) or tr(g(f, "copyFromFieldCode")):
-                    err(f"{t}: linkedCoSettings / copyFromFieldCode on a {s(ty)} — BO / CO fields only (§3)")
+                if keys(nn(g(f, "linkedCoSettings"), {})) or tr(g(f, "copyFromFieldCode")) or tr(g(f, "restrictValuesFromFieldCode")):
+                    err(f"{t}: linkedCoSettings / copyFromFieldCode / restrictValuesFromFieldCode on a {s(ty)} — BO / CO fields only (§3)")
                 continue
             if not tr(g(bi, "code")):
                 err(f"{t}: no boRefStruct.boInfo.code (0.5a)")
@@ -829,6 +1166,10 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
             src, lc = g(df, g(f, "copyFromFieldCode")), g(f, "linkedCoSettings")
             if tr(g(f, "copyFromFieldCode")) and (not seq(g(src, "type"), ty) or not seq(g(src, "viewType"), g(f, "viewType"))):
                 err(f"{t}: copyFromFieldCode {s(g(f, 'copyFromFieldCode'))} — a field of {bs} of the same type and viewType (§3)")
+            rv = g(f, "restrictValuesFromFieldCode")
+            rf = g(df, rv)
+            if tr(rv) and (seq(rv, k) or ty != "BO" or g(rf, "type") != "BO" or not seq(g(rf, "boRefStruct", "boInfo", "code"), g(bi, "code"))):
+                err(f"{t}: restrictValuesFromFieldCode {s(rv)} — another BO field of {bs}, both BO (not CO) and on the same BO; else the picker offers nothing, and an unknown code is dropped (§3)")
             if ty == "BO" and keys(nn(lc, {})):
                 err(f"{t}: linkedCoSettings on a BO field — CO only (§3)")
             if ty == "CO" and isinstance(lc, list):
@@ -863,6 +1204,13 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
             err(f"{t}: parent {s(g(par, 'menuItemCode'))} is a {s(g(par, 'menuItemType'))} line, not a GROUP (0.5d)")
         if not grp and tr(bf) and (not seq(g(bf, "boCode"), g(m, "boCode")) or g(bf, "type") != "MENU_ITEM" or isinstance(g(bf, "brackets"), list)):
             err(f'{t}: bracketFilter — {{"boCode": "{s(g(m, "boCode"))}", "type": "MENU_ITEM", "brackets": {{}}}} (0.5d)')
+        lock, shut = g(m, "chosenAccessRight") is True, g(m, "accessGroup", "view", "denyAll") is True
+        if shut and grp:
+            err(f"{t}: accessGroup on a GROUP line - the stand ignores it: close the group there after the import, each item in it by its own line (§5e)")
+        elif shut and not lock:
+            err(f'{t}: accessGroup closes the view and chosenAccessRight is not true - the apply opens the item to EVERYONE: "chosenAccessRight": true (§5e)')
+        elif lock and not tr(g(m, "accessGroup")):
+            err(f"REMINDER {t}: chosenAccessRight true without accessGroup{' (the rights of a GROUP do not travel)' if grp else ''} - an item on the stand keeps its viewers, a new one is open to everyone: close it there after the import, or name it in the report (§5e)")
         if not grp and tr(g(m, "boPages")):
             ms = [k for k in PAGES if not has(bp, k)]
             on = [g(bp, k[2].lower() + k[3:].replace("Enabled", "Index")) for k in PAGES if k.startswith("is") and tr(g(bp, k))]
@@ -880,7 +1228,7 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
         for k in ["oldId", "newId", "id", "boId", "parentId"]:
             if k in m:
                 err(f"{t}: carries {k} — name by code (0.9 rule 14)")
-        for k in ["boPages", "bracketFilter"] if grp else ["boCode", "boName", "boPages", "bracketFilter"]:
+        for k in ["boPages", "bracketFilter"] if grp else ["boCode", "boName", "boPages"]:
             if (k in m) == grp:
                 err(f"{t}: {'a GROUP line carries' if grp else 'a BO line needs'} {k} (0.9 rule 14)")
         if tr(kf) and tr(bo) and not (g(bo, "dynamicFields", kf, "type") == "DROPDOWN_SINGLE" and tr(g(bo, "kanbanCardTemplates", kf))):
@@ -921,6 +1269,8 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
         for ic, ms in icon(sib):
             if len(ms) >= 3:
                 err(f"menu {join([g(m, 'menuItemCode') for m in ms], ', ')}: {len(ms)} siblings with icon {ic} — each by what it lists (0.5d)")
+    if of("ReportStructDto") or of("ReportGroupStructDto"):
+        lint_reports(of, bos, acc, err, few, isRef, ID, TYPES, SRC)
     CELL = {}  # the table «Cell of each type» of 0.8: kind → rows, place in a row, width, min px
     p8 = s(nn(doc, "")).split("\n### 0.8 ")
     for ln in (p8[1].split("\n### ")[0] if len(p8) > 1 else "").split("\n"):
@@ -1122,6 +1472,19 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
                     err(f"{pc}: Form {fid} fieldCode {s(g(f, 'fieldCode'))} — a BO-reference field of the process (0.18)")
                 if t == "Timer" and not (T(R("^(FULL_DATE|DATE)$"), g(fc, "type")) and g(f, "archetype") == "DYNAMIC"):
                     err(f"{pc}: Timer {fid} — fieldCode a date field of the process, archetype DYNAMIC (0.18)")
+            for k, r in ents(g(v, "runWayMap")):
+                q, w = g(r, "schedule"), f"{pc}: run way {k}"
+                if not isinstance(q, (dict, list)):
+                    continue
+                d = g(q, "daysOfWeek")
+                if not isinstance(d, list):
+                    for x in keys(nn(d, {})):
+                        if not T(R("^(MON|TUES|WEDNES|THURS|FRI|SATUR|SUN)DAY$"), x):
+                            err(f"{w}: daysOfWeek {x}, not MONDAY … SUNDAY - the start settings of that version never open, HTTP 500 (§5c)", [pv])
+                for sk, pk, z in [["specialStartTimeFormat", "startTime", lambda x: jslice(x, 11, 16)], ["specialStartRepeatTimeFormat", "startRepeatTime", lambda x: jslice(x, 0, 10).replace("-", ".")], ["specialEndRepeatTimeFormat", "endRepeatTime", lambda x: jslice(x, 0, 10).replace("-", ".")]]:
+                    a, b = g(q, sk), g(q, pk)
+                    if isinstance(a, str) and isinstance(b, str) and a != z(b):
+                        err(f"{w}: {sk} {a} is not the {pk} {b} and wins over it - drop the special… key (§5c)", [pv])
             if not ents(g(v, "arrows")):
                 err(f"{pc}: no arrows (0.18)")
             for c in it(nn(g(v, "scriptsDefIds"), [])):
@@ -1310,39 +1673,59 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
         err(f"REMINDER defaultValue of {', '.join(DV)} is no option's newOptionId: right only when the line goes back onto the SAME BO it was exported from; else the newOptionId of the option it meant (§3)")
     if NAME:
         err(f"REMINDER {len(NAME)} code(s) off the naming convention — {'; '.join(NAME[:8])}{'; …' if len(NAME) > 8 else ''}: rename a new code, or say in the report the code is already on the stand — a stand code is never renamed (0.6a)")
-    MAP = R("^(dynamicFields|nativeFields|fieldRefs|fieldMap|fieldTabs|fieldScripts|fieldAccessStructMap|tabAccessStructMap|boTabs|options|kanbanFields|kanbanCardTemplates|timelineTemplates|calendarCardTemplates|columns|signatures|buttons|iframes|captcha|currentDates|currentUser|groupingInfo|gantTableLocations|linkedCoSettings|questionnaires|progressSteps|blocks|expressions|args|argExprIds|branches|brackets|dynamicFilters|nativeFilters|fromFields|fromFieldCodes|fieldCodes|massFieldCodes|printFormCodes|massPrintFormCodes|figureStructs|arrows|processVersions|more|runWayMap|fieldValues|changeVariantSet|defaultValueMap)$")
-    named, invented, dtext = {}, {}, s(nn(doc, ""))  # a key this document names as "key" or `key`; the others with where they sit
+    MAP = R("^(dynamicFields|nativeFields|fieldRefs|fieldMap|fieldTabs|fieldScripts|fieldAccessStructMap|tabAccessStructMap|boTabs|options|kanbanFields|kanbanCardTemplates|timelineTemplates|calendarCardTemplates|columns|signatures|buttons|iframes|captcha|currentDates|currentUser|groupingInfo|gantTableLocations|linkedCoSettings|questionnaires|progressSteps|blocks|expressions|args|argExprIds|branches|brackets|dynamicFilters|nativeFilters|fromFields|fromFieldCodes|fieldCodes|massFieldCodes|printFormCodes|massPrintFormCodes|figureStructs|arrows|processVersions|more|runWayMap|fieldValues|changeVariantSet|defaultValueMap|reportColumns|numericTotalList|grouping|daysOfWeek|parentTreeIds)$")
+    dtext, KP, SK = s(nn(doc, "")), {}, set()  # KP = 0.4b: "<DtoClass> <place>" → its keys, each with the mark of its kind; SK = (class + place, key) of the source export: what the stand wrote is no invention
+    m4 = R(r"### 0\.4b[\s\S]*?```text\n([\s\S]*?)```").search(dtext)
+    for l in (m4.group(1) if m4 else "").split("\n"):
+        m = R(r"^(\S+) (\S+): (.+)$").search(l)
+        if m:
+            for p in m.group(2).split("|"):
+                KP[f"{m.group(1)} {'' if p == '(top)' else p}"] = {x.group(1): x.group(2) for x in (R(r"^(@?\w+)(.*)$").search(y) for y in m.group(3).split(" ")) if x}
+    listed = {k for st in KP.values() for k in st}
+
+    def isMap(c, p):
+        return T(MAP, p) or (c == "ScriptDefStructDto" and p == "params")
+
+    def spot(c, p, up):
+        return f"{c} {up}.*" if isMap(c, up) else f"{c} {p}"
+
+    def learn(o, c, p, up):
+        if isinstance(o, list):
+            for x in o:
+                learn(x, c, p, up)
+        elif isinstance(o, dict):
+            for k, v in ents(o):
+                SK.add(f"{spot(c, p, up)} {k}")
+                learn(v, c, k, p)
+
+    for o in SRC:
+        learn(o, cls(o), "", "")
+    named, invented = {}, {}  # a key this document names as "key" or `key`; the others with where they sit
 
     def keyOk(k):
         if k not in named:
-            named[k] = f'"{k}"' in dtext or f"`{k}`" in dtext
+            named[k] = k in listed or f'"{k}"' in dtext or f"`{k}`" in dtext
         return named[k]
 
-    def walk(o, at, p, up):  # p = the key holding o, up = the key above it; the keys of a MAP (codes, ids) are data, so are those of a calendar card zone
+    def walk(o, at, p, up, c):  # p = the key holding o, up = the key above it; the keys of a MAP (codes, ids) are data, so are those of a calendar card zone
         if isinstance(o, list):
             for x in o:
-                walk(x, at, p, up)
+                walk(x, at, p, up, c)
         elif isinstance(o, dict):
             for k, v in ents(o):
-                if not T(MAP, p) and up != "massPrintFormCodes" and up != "calendarCardTemplates" and not T(ID, k) and not keyOk(k):
+                if not T(MAP, p) and up != "massPrintFormCodes" and up != "calendarCardTemplates" and not T(ID, k) and not keyOk(k) and f"{spot(c, p, up)} {k}" not in SK:
                     invented.setdefault(k, []).append(f"{at}{'.' + p if p else ''}")
-                walk(v, at, k, p)
+                walk(v, at, k, p, c)
 
     def where(o, i):  # raw: a Set below keeps two objects or 5 and "5" apart, as in JS
         return nn(g(o, "code"), nn(g(o, "menuItemCode"), nn(g(o, "ownerBoInfo", "code"), nn(g(o, "compositeId"), f"line {i + 1}"))))
 
     if tr(doc):
         for i, o in enumerate(L):
-            walk(o, s(where(o, i)), "", "")
+            walk(o, s(where(o, i)), "", "", cls(o))
     for k, at in invented.items():
         err(f'{", ".join(uniq(at)[:3])}: key "{k}" is not in this document — invented, the importer drops it silently or fails; find the setting by meaning or write no key and say so (0.4a)')
-    KP, wrong = {}, {}  # 0.4b: "<DtoClass> <place>" → the keys that sit there
-    m4 = R(r"### 0\.4b[\s\S]*?```text\n([\s\S]*?)```").search(dtext)
-    for l in (m4.group(1) if m4 else "").split("\n"):
-        m = R(r"^(\S+) (\S+): (.+)$").search(l)
-        if m:
-            for p in m.group(2).split("|"):
-                KP[f"{m.group(1)} {'' if p == '(top)' else p}"] = set(m.group(3).split(" "))
+    wrong = {}
 
     def place(o, c, p, at):  # p = the place of o: the key holding it, "<map>.*" for a member of a map; an unknown place is not checked
         if isinstance(o, list):
@@ -1351,13 +1734,13 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
             return
         if not isinstance(o, dict) or p == "massPrintFormCodes.*":
             return
-        if not p.endswith(".*") and (T(MAP, p) or (c == "ScriptDefStructDto" and p == "params")):
+        if not p.endswith(".*") and isMap(c, p):
             for v in vals(o):
                 place(v, c, f"{p}.*", at)
             return
         here = KP.get(f"{c} {p}")
         for k, v in ents(o):
-            if here is not None and k not in here and keyOk(k):
+            if here is not None and k not in here and keyOk(k) and f"{c} {p} {k}" not in SK:
                 wrong.setdefault(f"{k}|{c} {p or '(top)'}", []).append(at)
             place(v, c, k, at)
 
@@ -1368,6 +1751,8 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
         k, cp = w.split("|")[:2]
         there = [p + "(top)" if p.endswith(" ") else p for p, st in KP.items() if k in st]
         err(f'{join(uniq(at)[:3], ", ")}: key "{k}" in {cp} — it sits in {", ".join(there[:3]) or "no place of 0.4b"}{", …" if len(there) > 3 else ""}; the importer drops it there without a word (0.4b)')
+    if KP:
+        lint_kinds(L, KP, SRC, doc, cls, err)
     XSS_EV = "abort activate afterprint afterupdate animationcancel animationend animationiteration animationstart auxclick beforeactivate beforecopy beforecut beforedeactivate beforeeditfocus beforeinput beforematch beforepaste beforeprint beforetoggle beforeunload beforeupdate begin blur bounce cancel canplay canplaythrough cellchange change click close compositionend compositionstart compositionupdate contextlost contextmenu contextrestored controlselect copy cuechange cut dataavailable datasetchanged datasetcomplete dblclick deactivate devicemotion deviceorientation deviceorientationabsolute drag dragend dragenter dragexit dragleave dragover dragstart drop durationchange emptied end ended error errorupdate filterchange finish focus focusin focusout formdata fullscreenchange fullscreenerror gesturechange gestureend gesturestart gotpointercapture hashchange help input invalid keydown keypress keyup languagechange layoutcomplete load loadeddata loadedmetadata loadend loadstart losecapture lostpointercapture message messageerror mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup mousewheel move moveend movestart offline online orientationchange pagehide pagereveal pageshow pageswap paste pause play playing pointercancel pointerdown pointerenter pointerleave pointerlockchange pointerlockerror pointermove pointerout pointerover pointerrawupdate pointerup popstate progress propertychange ratechange readystatechange rejectionhandled repeat reset resize resizeend resizestart rowenter rowexit rowsdelete rowsinserted scroll scrollend search securitypolicyviolation seeked seeking select selectionchange selectstart show slotchange stalled start stop storage submit suspend timeupdate toggle touchcancel touchend touchmove touchstart transitioncancel transitionend transitionrun transitionstart unhandledrejection unload visibilitychange volumechange waiting webkitanimationend webkitanimationiteration webkitanimationstart webkittransitionend wheel zoom".split(" ")  # DOM event names, the open HTML/DOM vocabulary with the legacy ones: on<name> anywhere in a string is refused (§4 «Sections»)
     XW = r"[ \t\n\x0B\f\r]*"  # ASCII whitespace, the same in every engine
     XSS = [[n, re.compile(p, re.I | re.A)] for n, p in [["the word script inside markup", r"<[\s\S]*?script[\s\S]*?>"], ["javascript: or vbscript:", "(?:java|vb)script:"], ["a backslash inside a tag", r"<[^>]*\\[^>]*>"],
@@ -1410,15 +1795,7 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
                 return "{" + ",".join(jstr(k) + ":" + canon(v[k]) for k in sorted(keys(v), key=_u16)) + "}"
             return jj(v)
 
-        S, had = {}, set()
-        for l in s(source).rstrip(_WS).split("\n"):
-            try:
-                o = jparse(l)
-            except (ValueError, RecursionError):
-                continue
-            had.add(canon(o))
-            if cls(o) == "BoStructDto":
-                S[jk(g(o, "code"))] = o
+        S, had, SA, SM = {jk(g(o, "code")): o for o in of("BoStructDto", SRC)}, {canon(o) for o in SRC}, of("AccessStructDto", SRC), of("MenuItemStructDto", SRC)
 
         def idem(o):
             return tr(o) and canon(o) in had
@@ -1436,6 +1813,13 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
             x = get(b, seg)
             return not nul(x) and canon(x) == canon(get(sb, seg))
 
+        def still(x):  # an archive line, or [a BO's code, a field's code]: as the export has it? A BO line this file leaves out changes nothing
+            if not isinstance(x, list):
+                return idem(x)
+            c, k = (x + [U])[:2]
+            b, sb = find(bos, lambda o: seq(g(o, "code"), c)), S.get(jk(c), U)
+            return b is U or (tr(sb) and canon(g(b, "dynamicFields", k)) == canon(g(sb, "dynamicFields", k)))
+
         kept, carried = [], []
         whole = all(jk(g(x, "code")) in S and head(x) == head(S[jk(g(x, "code"))]) for x in bos)
         asked = [R(r"^REMINDER ([A-Za-z0-9_]+)\.(\w+)").search(r) for r in out if ASK.search(r)]
@@ -1450,7 +1834,9 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
             def form(keep):
                 return all(same(b, sb, k) for k, f in [*ents(g(b, "dynamicFields")), *[(f"{w}.{c}", x) for w in W for c, x in ents(g(b, w))]] if keep(f))
 
-            if ty:
+            if l in ON:
+                as_ = all(still(x) for x in ON[l])
+            elif ty:
                 as_ = jk(ty.group(1)) in S and same(find(bos, lambda x: seq(g(x, "code"), ty.group(1))), S[jk(ty.group(1))], ty.group(2))
             elif sc:
                 as_ = idem(find(defs, lambda d: seq(g(d, "compositeId"), sc.group(2))) if sc.group(1) == "script" else find(acc, lambda a: seq(g(a, "boCode"), sc.group(2))))
@@ -1473,12 +1859,23 @@ def lint_archive(jsonl, doc=None, meta=U, source=U):
             if as_ and R(r": y \d+, expected").search(l):  # a stack line: every field above
                 as_ = form(lambda f: le(g(f, "gridPosition", "y"), y))
             if as_:
-                carried.append(f"{ty.group(1)}.{ty.group(2)}" if ty else (sc.group(0) if sc else m.group(0) if m else l.split(": ")[0] + ": ")[:-2])
+                carried.append(f"{ty.group(1)}.{ty.group(2)}" if ty else (sc.group(0) if sc else m.group(0) if m else R("^REMINDER ").sub("", l, count=1).split(": ")[0] + ": ")[:-2])
             else:
                 kept.append(l)
         out[:] = kept
         if carried:
             err(f"REMINDER {len(carried)} line(s) on what the source export carries unchanged — {', '.join(uniq(carried)[:8])}{', …' if len(carried) > 8 else ''}: left as exported; fix one only when the user asked to change it (0.10)")
+        for a in SA:
+            bo, mine = find(bos, lambda b: seq(g(b, "code"), g(a, "boCode"))), find(acc, lambda x: seq(g(x, "boCode"), g(a, "boCode")))
+            for k, v in ents(g(a, "fieldAccessStructMap")):
+                for c, r in ents(g(v, "tabAccessStructMap")):
+                    if g(r, "view", "denyAll") is True and tr(g(bo, "dynamicFields", k, "fieldTabs", c)) and not tr(g(mine, "fieldAccessStructMap", k, "tabAccessStructMap", c)):
+                        err(f"rights of {s(g(a, 'boCode'))}: tab {k}.{c} is closed in the export and has no rule here - the apply opens it to EVERYONE, and no rollback closes it; carry the export's rule, an opening the user asked for is written out as \"denyAll\": false (§8)")
+        for m in SM:  # a group exports its lock without the viewers
+            grp = g(m, "menuItemType") == "GROUP"
+            shut = g(m, "chosenAccessRight") is True and (grp or g(m, "accessGroup", "view", "denyAll") is True)
+            if shut and any(seq(g(x, "menuItemCode"), g(m, "menuItemCode")) and g(x, "chosenAccessRight") is not True and nul(g(x, "accessGroup", "view", "denyAll")) for x in menu):
+                err(f'menu {s(g(m, "menuItemCode"))}: chosenAccessRight is true in the export and not here - the apply opens the item to EVERYONE{", and no rollback closes a group" if grp else ""}; carry the export\'s line, an opening the user asked for is written out as "chosenAccessRight": false, "accessGroup": {{"view": {{"denyAll": false}}}} (§5e)')
     return "\n".join(out) if out else "form lint: OK"
 
 

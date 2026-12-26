@@ -53,9 +53,13 @@ to headings by their literal text, so **after adding, renaming or renumbering a 
 `mise run skills-gen` and `mise run skills-check`**. `mise run skills-zip` packs `dist/skills/<name>.zip`
 (SKILL.md + references/ + scripts) for upload to claude.ai.
 
-The skill ships the form lint twice: `scripts/lint-archive.js` is GENERATED from the `lintArchive` block of
-`MYBPM-IMPORTS.md` 0.10 (`mise run skills-gen`), `scripts/lint_archive.py` is a HAND port for chats with Python
-but no JavaScript. **After any change of `lintArchive` port it into `lint_archive.py`, run
+The skill ships the form lint twice: `scripts/lint-archive.js` is GENERATED from the `function lint…` blocks of
+`MYBPM-IMPORTS.md` (`lintArchive` in 0.10, `lintReports` in 0.10b and `lintKinds` in 0.10c, which it calls; `mise run skills-gen`; tools take them through
+`lintSource()` of `tools/docs.ts`), `scripts/lint_archive.py` is a HAND port for chats with Python
+but no JavaScript. The file of 0.10 is near its size limit: a new group of rules is a function and a section of its own, like 0.10b,
+and passes `err` a second argument, what the line is about, so an amendment folds it (0.10 «How to run it»).
+**A new key in 0.4b carries the mark of its kind** (`?`, `#`, `~`, `{}`, `[]`, `=SET`, none = a text): `lintKinds` checks every value by it, no rule of its own is needed.
+**After any change of a lint block port it into `lint_archive.py`, run
 `mise run lint-parity` (both lints on fuzzed archives, outputs must be equal) and set the
 `# lintArchive sha256:` marker to the hash `mise test` prints** — `mise test` fails while the marker is stale.
 JS behaviour that differs between engines (a sort whose comparator may return NaN) is made deterministic in

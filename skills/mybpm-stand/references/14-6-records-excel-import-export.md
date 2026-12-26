@@ -110,8 +110,8 @@ The value DTO (the client's class `M`, built by `M.of(draftId, boId, boiId, isDe
   (`MYBPM-IMPORTS.md` §19.6).
 - `addValueId(fieldId, valueId)` is the client's reference/dropdown variant: `value:""` plus `valueId`.
   **It does NOT store a `DROPDOWN_SINGLE`**: the call answers `[]` and the record's dropdown stays empty
-  `[C]`. Set a dropdown through the form cycle instead (§6b `save-field-value` with the bare option id as
-  `value`) `[C]`; whether `save-boi-value` takes the bare option id in `value` is `[U]`.
+  `[C]`. Send the bare option id in `value` instead (`saveType: null`): it is stored `[C]`; the form cycle
+  takes the same value (§6b `save-field-value`) `[C]`.
 - Related in the same controller, all in the PARAMS half `[C]`: `copy-bo-instance {boId, boiId}` → the bare id of
   a copy that is STORED at once (same state and values, the same file ids), `delete-bo-instance` and
   `archive-bo-instance` `{businessObjectId, boInstanceIds:[…]}` → `true`, `restore-bo-instance {businessObjectId,

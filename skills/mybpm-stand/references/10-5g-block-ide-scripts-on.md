@@ -214,6 +214,29 @@ body   {"name":"<any label>",
   it does not protect against the trap above (all versions are decoded together) but keeps a working
   hook out of an experiment's way.
 
+#### The script journal - what the scripts did on a record `[C]`
+
+Off by default, switched on per BO, for administrators only `[I]`: a user of another access level sees neither the
+switch nor the button below. All params in P of `v2/script-execution-journal`:
+
+| method | params | answer |
+|---|---|---|
+| `load-settings` | `{boId}` | `{scriptExecutionJournalEnabled, canEdit}` |
+| `save-settings` | `{boId, enabled}` | empty body; **the new value is read back only some seconds later** - poll `load-settings` before you run a script to look at |
+| `load-runs` | `{boiId, offset, limit}` | `{items: [{runId, startedAt, finishedAt, durationMs, success, trigger, scriptName, truncated}], total}`; an unknown record answers an empty list, not an error |
+| `load-run-body` | `{runId}` | `{runId, body}` - HTML, one `<div class="sj-line …">` with a time per step |
+
+- A run made while the journal was off is not there. Runs of "Создание инстанции" and of the after-save hook are recorded
+  `[C]`; the other hooks, field scripts and methods too `[I]`. **A TEST record's runs are not**: its scripts run and `load-runs`
+  stays empty `[C]`.
+- In an archive it is the BO key `scriptExecutionJournalEnabled`: **an import whose BO line lacks the key turns the
+  journal off**.
+- On screen `[C]`: the switch "Журнал исполнения скриптов" stands above the canvas of "Настройка скрипта", only while the
+  dialog is on the PUBLISHED version and one of its scripts is open (the test version, on which the dialog opens, has no
+  switch). The button "Журнал скриптов" is in the header of a saved record's card, only while the journal is on: a dialog
+  with the runs on the left (time, trigger, "успех" / "ошибка"; it asks for 100) and the steps of the chosen run on the
+  right.
+
 #### The script language — what a `Set blocks.<id>` / `Set expressions.<id>` may hold `[C]` unless marked
 
 The defs `load-script-def` returns and `apply-update-cmd` writes are two FLAT maps, `blocks` and

@@ -37,6 +37,33 @@ export async function docText(doc: Doc, ref?: string, root = ROOT): Promise<stri
   return parts.join("");
 }
 
+/** The form lint as MYBPM-IMPORTS.md carries it: every ```js block that opens with `function lint…` (`lintArchive` of 0.10 calls the
+ *  others), with the line of the document its text starts on. */
+export function lintBlocks(doc: string): { text: string; line: number }[] {
+  const blocks = [...doc.matchAll(/^```js\n(function lint[A-Z]\w*\([\s\S]*?\n)```$/gm)]
+    .map((m) => ({ text: m[1], line: doc.slice(0, m.index).split("\n").length + 1 }));
+  if (!blocks.some((b) => b.text.startsWith("function lintArchive("))) throw new Error("MYBPM-IMPORTS.md 0.10: no lintArchive block");
+  return blocks;
+}
+
+/** The form lint as one source: its blocks in document order. */
+export const lintSource = (doc: string) => lintBlocks(doc).map((b) => b.text).join("");
+
+export type LintArchive = (jsonl: string, doc: string, meta?: string, source?: string) => string;
+/** The form lint of a document, ready to call. */
+export const lintOf = (doc: string) => new Function(`${lintSource(doc)}\nreturn lintArchive;`)() as LintArchive;
+
+/** The document line a crash of lintOf(doc) happened on, read off its stack; undefined when no frame of the lint is in it. */
+export function lintCrashLine(doc: string, stack: string): number | undefined {
+  let i = Number(stack.match(/at (?:lint[A-Z]\w*|<anonymous>) \([^)]*:(\d+):\d+\)/)?.[1] ?? 0) - 3; // a Function source starts with two header lines
+  for (const b of lintBlocks(doc)) {
+    const size = b.text.split("\n").length - 1;
+    if (i >= 0 && i < size) return b.line + i;
+    i -= size;
+  }
+  return undefined;
+}
+
 /** A reference file stays under ~25k tokens (chars / 3.8), so a chat without a shell can open it whole. */
 export const MAX_FILE_CHARS = 95_000;
 
