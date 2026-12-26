@@ -580,7 +580,7 @@ How to BUILD the archive → `MYBPM-IMPORTS.md` §0. This is how to ship it. MCP
      `[{importRecordId,name,boCategory,structTypes}]`, one row per object in the archive;
    - `load-import-bo-record` — `P {"importId":…,"recordId":…}` → the per-BO pre-apply diff (added fields,
      changed fields, added tabs/widgets; in `accessRightsInfo` «after» a unit named `XXX` / `XXX XXX` is one the
-     rights name but neither the target nor the archive has — the apply drops it, `MYBPM-IMPORTS.md` §8);
+     rights name without a unit line in the archive — the apply drops it, also a unit this stand has, `MYBPM-IMPORTS.md` §8);
    - the record lines (tab «Инстанции»): `load-import-instances` — `P {"importId":…,"boCode":…}` →
      `{businessObjects:[{boCode, boName, instanceCount}], instances:[{compositeId, boCode, name, existsOnTarget,
      applyMode}]}` (the `instances` of that BO); `save-import-instance-mode` — `P {importId, compositeId,
@@ -675,11 +675,14 @@ takes it for data; only `pre-create-process` (step 4) is `/web/v2`:
 
 - **An export taken right after a rights write may come out without the `AccessStructDto`** `[I]` (the same
   late write as R5's read-back): check the DTO tally and export again.
+- **A process version without a Script or Switch figure is exported EMPTY** `[C]`: no figures, arrows or run ways in its line, no
+  error. Compare with `load-bo-process-def`; to get it out, add a Script figure to that version first.
 - **Read the basket first and restore it afterwards** — it is the user's own selection on the
   «Импорт/Экспорт» screen, not scratch space. Take out only the user's BOs (`remove-bo-export-records` with their
   ids), add yours, export, remove yours, save the user's records back.
 - **`struct/clear-export-records` `{}` empties EVERY basket** `[C]` — the BOs, the menu items, the report
-  groups and the ticked company settings, not only the BO basket; the «Глобальные методы» switch stays as it was.
+  groups and the ticked company settings, not only the BO basket; the «Глобальные методы» switch and
+  the basket "Права доступа" (§5 «Export tab») stay as they were.
   An export that clears first loses the user's menu items, reports and settings and exports without them. Use it
   only when the user asked for an empty basket. It is also what the BO basket's «Очистить все» sends (trap 87).
   Each other basket has a clear of its own (below).
@@ -697,14 +700,15 @@ takes it for data; only `pre-create-process` (step 4) is `/web/v2`:
   those rows. Steps 4–5 then export BOTH baskets together; a menu item comes out as a `MenuItemStructDto`
   line (`MYBPM-IMPORTS.md` §5e). The export pulls in no BO line for the items' BOs — only what the BO
   basket holds.
-- **Report groups («Аналитика») have a basket of their own** `[C]` — the same set with `report` in the name:
+- **Report groups and reports («Аналитика») have a basket of their own** `[C]` — the same set with `report` in the name:
   `struct/count-report-export-records`, `load-report-export-records {paging}`, `save-report-export-records`
   (an ARRAY of picker rows + `isReportExport: true`), `remove-report-export-records` (array of `recordId`
   strings), `clear-report-export-records`, and the picker `struct/load-unexported-report-records {}` →
-  `[{recordId, type: "GROUP", code, displayName, groupId, groupName, isGeneral}]`. A group exports as one
-  `ReportGroupStructDto {groupKey, name, nameEng, nameKaz, nameQaz, isGeneral}` line (the general group:
-  `groupKey: "GENERAL"`, `isGeneral: true`); what an import does with it is unverified `[U]`
-  (`MYBPM-IMPORTS.md` §1 «Zip layout and parsing»).
+  `[{recordId, type: "GROUP"|"REPORT", code, displayName, groupId, groupName, isGeneral}]`. A group exports as one
+  `ReportGroupStructDto` line, a report as one `ReportStructDto` (`MYBPM-IMPORTS.md` §1; what an import does with them - §5q).
+  A report brings its group's line along; a group brings no report, so tick each one.
+  **A report whose filter was set on the screen is left out, and with it every other report of that export**, without an
+  error: count the `ReportStructDto` lines; the cure is the real BO id in the filter (§5q "Filters").
 - **The «Глобальные методы» switch** `[C]`: `struct/load-export-is-global-methods {}` → `true|false`,
   `struct/change-export-is-global-methods` P `{value}` — on screen it is the last box of the «Настройки» list
   (§5 «Export tab»). With it on (and every basket empty) steps 4–5 export
@@ -726,7 +730,9 @@ takes it for data; only `pre-create-process` (step 4) is `/web/v2`:
 #### R5 — Access rights on a BO
 
 Controller `v2/business-objects`. An archive that carries an access DTO REPLACES these rights with its own
-(group ids included); an archive without one leaves them alone (`MYBPM-IMPORTS.md` §8, `[C]`).
+(group ids included); one without it keeps the BO's own rights. **Either way an import can open closed tabs, system fields and menu
+items to everyone, silently and past a rollback** (`MYBPM-IMPORTS.md` §8) `[C]`: read their rules before it, compare after it, set the
+lost ones again (step 6).
 
 1. `load-access-group` — `P {"businessObjectId":…}` → an object with one entry per action:
    `all, useAll, view, edit, create, delete, archive, export, duplicate, add`. Each action carries
@@ -735,8 +741,8 @@ Controller `v2/business-objects`. An archive that carries an access DTO REPLACES
 2. Patch it in place. «Автор (инициатор)» = `authorsField.accessForAuthor`; «Содержимое поля» =
    `fromFields[<fieldId>].accessForContent`. **`authorsField` is `null` on an untouched BO — create the
    object before setting a flag on it** (trap 2).
-3. To grant a group: `load-org-unit-record-list` — `P {"filter":"","skipFirstCount":0}` → the groups and
-   users (**group ids here have no `G-` prefix**; an archive's `orgUnitIds` do). Put the full unit
+3. To grant a group: `load-org-unit-record-list` — `P {"filter":"","skipFirstCount":0}` → the groups,
+   users and departments (**group ids here have no `G-` prefix**; an archive's `orgUnitIds` do). Put the full unit
    records into **`view.orgUnitToAdd`** and set `accessForAll: false`.
    **Groups persist ONLY through `orgUnitToAdd` / `orgUnitToDelete`, never through `orgUnitRecordList`**
    (trap 3) — the UI sends `orgUnitToAdd: []` for groups that are already there.
@@ -1011,6 +1017,7 @@ and dropping the rest «for scope» is a fraction reported as done.
    | the menu | one item per user job (none for line BOs, several for different views or filters) — at the root up to ~5, else one group per theme; a kanban only on the item of a BO with a status path, by `status` — a type, category, source or priority dropdown opens no board unless the user asked for that board (its card template is no request); an icon by meaning on every line | R6 |
    | rights by role | read the stand's groups, then write the rules | R5 |
    | records | initial records of working BOs; values of a dictionary already on the stand | R7 or R9 |
+   | a report | a table over records with a filter, a sort, totals and an xlsx | §5q |
    | not doable | the last table of this recipe | — |
 
 2. **Do every row that has a recipe — in this task.** On a live stand even rights and dictionary values are
@@ -1065,7 +1072,7 @@ and dropping the rest «for scope» is a fraction reported as done.
 
 | Spec item | Why | Instead |
 |---|---|---|
-| Reports, dashboards, analytics | operative reports are their own module (menu type `REPORT`, R4a); not mapped here `[U]` | not done — say so; a registry with its columns, grouping (§5l) or a kanban covers a simple list report |
+| Dashboards, charts, a pivot | a report (§5q) is a table with a filter, a sort and totals, without charts or grouping | a table report IS done: §5q, or a `ReportStructDto` line of an archive; a panel, grouping (§5l) or a kanban for the rest, and say what is missing |
 | SMS, telephony, calls, a messenger bot | external services configured by the stand's admin | not done — say so; only a record's Telegram / WhatsApp link field exists (§5k) |
 | E-mail / push notifications from a script | the script palette has the actions; their delivery was never checked `[U]` | only if asked, marked `[U]` |
 | A time-driven automation («напомнить через 3 дня») | a `SCHEDULED` process start has never been seen to fire `[U]` (§5f) | a hook on save, or a process started by hand |
@@ -1095,10 +1102,10 @@ and dropping the rest «for scope» is a fraction reported as done.
 6. **One structure import per company at a time**, and only `apply-import` writes — everything before it
    is a dry run you should read.
 7. **An `AccessStructDto` in an archive REPLACES the BO's rights** set by hand (groups included —
-   `orgUnitIds` of THIS stand arrive, `[C]`); a structure-only archive leaves them untouched. So the line
+   `orgUnitIds` of THIS stand arrive, each with its unit line, `[C]`); without it the closed tabs of the BO line open (R5). So the line
    travels by case (`MYBPM-IMPORTS.md` §0.9 rule 10): an amendment of an export carries the exported line,
-   changed only where asked; a blind update (no export with «Права доступа») ships none unless the user asks to
-   change rights — then the whole wanted set; a NEW BO always carries one — the rights the task defines, else
+   changed only where asked; a blind update (no export with «Права доступа») ships none, nor the tab groups it does not change,
+   unless the user asks to change rights — then the whole wanted set; a NEW BO always carries one — the rights the task defines, else
    the all-open line with the «никому» rule of the hidden system tab `tab_system` (§0.8a step 6). Group and
    department ids come only from the user.
 8. **Re-read after every write.** The platform answers 200 for `save-business-form-field` used to create
@@ -1138,7 +1145,8 @@ and dropping the rest «for scope» is a fraction reported as done.
 - [ ] For a composite: `load-co-fields-simple` + `load-co-fields-composite` read through a FRESH draft,
       which was then removed.
 - [ ] For a process: `validate-def` returned an empty list.
-- [ ] For rights: `load-access-group` re-read and compared, not assumed.
+- [ ] For rights, and after every import onto what was already on the stand: the rules of the BO, its tabs, system fields and menu
+      items re-read and compared with those before, not assumed (trap 109).
 - [ ] Nothing was left open: no dangling `v2/co` draft, no analysed-but-unapplied structure import.
 - [ ] No field scrolls inside its own cell on the record card. Open a record and look at every field
       with tall content — a `STATIC_TEXT` / `TEXTAREA` holding HTML or an `<iframe>`, a nested table, a
@@ -1332,8 +1340,8 @@ do is plain HTTP by §0U.4.
   has no column.
 - **The rights tools make R5 whole.** `rights_read` / `rights_save` take one target — a BO, a field, a tab, a
   menu item (by id, code or name) — and read every action as `"all"`, `"nobody"` or its subjects (groups,
-  persons, author, participants, Person fields). `rights_save` sets the actions you pass to EXACTLY the subjects
-  given: groups and users go in through `orgUnitToAdd` / `orgUnitToDelete` (trap 3), the null author block is
+  persons, departments, author, participants, Person fields). `rights_save` sets the actions you pass to EXACTLY the subjects
+  given (`was` in the answer = who had the changed actions before): groups and users go in through `orgUnitToAdd` / `orgUnitToDelete` (trap 3), the null author block is
   built (trap 2), users are found by e-mail, name or id, «выборочно» follows, the rights are read back with a
   retry and compared (`mismatch`). A BO's lock stays on once set (R5 step 5).
 - **The menu tools make R6 whole.** `menu_read` gives the whole sidebar tree (every GROUP level): id, code, type,
@@ -1360,6 +1368,28 @@ do is plain HTTP by §0U.4.
   name and id, `candidates` `[{id, text, removed}]`; `import_apply {resolve: {<conflictId>: <unit id or its
   name>}}` maps them and is refused while one is open. The apply leaves the chosen unit as it is while its record line keeps the default mode «Только создание»;
   «Обновить поля» overwrites it with the source record — e-mail (the login) included (R3 step 4, trap 84); `removed: true` = a deleted group the stand still offers — never map onto it.
+- **The import tools say what an apply does without a word** (§5, `MYBPM-IMPORTS.md` §8). `import_analyze`, and `import_report` while the
+  import is `ANALYZED`, answer:
+  - `rights` `{"<BO code>": {by, takes, adds, nothing, wiped}}`. `by`: `line` = an ordinary rights line, `package` = a rights-only package,
+    which reaches every right its holders have in the company. `takes` = who LOSES what - show the user every row. `nothing` = rows that do
+    nothing: no such holder or place, a unit deleted on the stand, a tab rule without the BO line and its `TAB_GROUP`; of a menu line a viewer that
+    the apply drops, any `accessGroup` on a folder or without the lock, the lock of a new item without viewers. `wiped` = closed tabs and system fields that the apply opens to everyone, and menu items (key `menu:<code>`) that it opens or takes viewers from.
+  - `untouchedFields` `{"<BO code>": [field]}` = fields the archive lacks; `fieldTabs` = fields whose tab the stand lacks, with the tabs to choose from.
+
+  `import_apply` refuses while something in `takes` has no mode: show the list, ask, never choose the mode yourself. Its arguments:
+
+  | Argument | Value |
+  |---|---|
+  | `rightsMode` | one mode for all, or `{"<code of rights>": mode}`. `UPSERT` = exactly as in the archive, takes away; `CREATE_ONLY` = only add; `IGNORE` = none of it. The last two exist for a package only: the stand applies an ordinary rights line as written, so name in it everyone who must keep the right, or drop the line |
+  | `deleteFields` | `{"<BO code>": ["<field code>"]}` out of `untouchedFields`; every other field stays. A `TAB_GROUP` only together with the fields of its tabs |
+  | `fieldTabs` | `{"<BO code>.<field code>": "SKIP" \| "CREATE" \| "<tab group code>/<tab code>"}`. `SKIP` (the default) = the field is not imported, `CREATE` = the archive's tab at the bottom of the form |
+
+  Its answer: `rulesPutBack` = the rules of `wiped`, written back after the apply (for some seconds they are open); `opened` = what stays open to
+  everyone: with `UPSERT` a closed tab the archive has no rule for or a menu item whose line is not `chosenAccessRight: true` (viewers a menu item lost: `rights.menu:<code>.takes`);
+  in every mode a BO, tab, field or menu item whose lock came without a closed rule, as from an export without «Права доступа» - show these to the user, `rights_save` closes them; `notImported` = the fields left out. `import_rollback`
+  writes back the rules that the rollback opens and the units it takes out (§5), and says in `notes` who sees each closed menu item now. `notUndone` = what stays: the rules of tabs and system fields that the import's rights line set (set the
+  former ones with `rights_save`), units that may have come with the import through a mapped conflict (ask, then `rights_save`), a `TAB_GROUP` made by `CREATE`, and every tab, system field and folder that is open to everyone under its lock - the mark of a rule an import lost. `deletesUnits` = living users, groups and departments the rollback would delete: it refuses without
+  `deleteUnits: true` - a deleted user cannot log in.
 - **The record tools make §6a / §6b whole.** `record_save` takes values by field code, fieldId or label in
   plain form (text, number, `true`/`false`, an ISO date, the option label or code, a record id or an array of
   them, `{RUS, KAZ, ENG}` …) and converts each by the §6b value table. `scripts: true` (the default) = the
@@ -1432,19 +1462,19 @@ do is plain HTTP by §0U.4.
 | `persons_find` | users by a piece of name or e-mail (the stand's search does not match an e-mail `[C]` — with «@» the tool reads the whole list): the ids a Person field or a rights subject takes | `v2/org-unit/load-filtered-persons-v2` |
 | `archive_put` | builds a `.mybpm.zip` on the user's machine from JSONL parts, lints it | `MYBPM-IMPORTS.md` §0.1, §0.10 |
 | `archive_lint` | the form lint of `MYBPM-IMPORTS.md` §0.10 + what the archive holds | — |
-| `import_analyze` | lint, upload, insert, analyze — nothing written, the import stays ANALYZED | R3 steps 1–4 |
-| `import_report` | status, errors, conflicts, BOs; with `recordId` the per-BO diff | R3; `load-import-bo-record` |
-| `import_apply` ✎ | description, apply, waits, reads the log row back; `resolve` maps the conflicts first | R3 steps 5–7, §5 «Conflicts» |
+| `import_analyze` | lint, upload, insert, analyze — nothing written, the import stays ANALYZED; who would lose or gain rights, the fields the archive lacks, the fields without a tab | R3 steps 1–4, §5 |
+| `import_report` | status, errors, conflicts, BOs, `rights`, `untouchedFields`, `fieldTabs`; with `recordId` the per-BO diff | R3; `load-import-bo-record`, `load-import-holder-access` |
+| `import_apply` ✎ | description, apply, waits, reads the log row back, closes again what the apply opened; `resolve` maps the conflicts first; `rightsMode`, `deleteFields`, `fieldTabs` | R3 steps 5–7, §5 «Conflicts»; `save-import-holder-access-mode-for-bo`, `save-import-field-deletion-mode`, `save-import-tab-resolution` |
 | `import_cancel` ✎ | drops an analysed import; `remove` also hides its log row; refuses an `APPLIED` import (trap 81) | §5 «Import through the API» |
-| `import_rollback` ✎ | the rollback preview; with `confirm` the rollback | §5 «Rollback trap» |
+| `import_rollback` ✎ | the rollback preview; with `confirm` the rollback, the closed rules written back; `deleteUnits` when it deletes living users or groups | §5 «Rollback trap» |
 | `import_log` | the import log and the open import | `load-import-file-records`, `load-import-state` |
-| `structure_export` | exactly these BOs into the export basket, the file to the user's disk, the user's basket put back; what the user's other baskets hold (menu items, report groups, settings, global methods) comes along and is reported | R4a, R8 |
+| `structure_export` | exactly these BOs into the export basket, the file to the user's disk, the user's basket put back; what the user's other baskets hold (menu items, report groups, settings, global methods) comes along and is reported; `warnings` = processes whose figures are not in the file | R4a, R8 |
 | `bo_create` ✎ | a BO / dictionary / panel / process BO with its fields laid out, coded, window set, read back | R1 steps 1–8 + «Layout», rule 4 + 12 |
 | `bo_fields_save` ✎ | add, edit, delete fields of an existing BO in one save; a key the tool does not name goes inside `set`, an unknown one is refused | R1 step 7, §5h |
 | `bo_code_set` ✎ | a BO's or a field's code (widgets by their own controller) | rule 4 + 12, §5j |
 | `bo_delete` ✎ | the preview (script usages, menu items, referencing BOs, alive runs: the process's own `runs.own`, of processes whose scripts read it `runs.readers`); with `confirm` the delete, refused while runs are alive unless `endRuns` (ends own runs) / `readersOk` | «Delete a BO» in §5b, trap 107 |
 | `co_build` ✎ | a composite: sources, simple and composite attributes, codes, registry columns; or extends one by `coId` | R2a, §5e |
-| `rights_read` | who may do what on a BO, a field, a tab or a menu item; `subjects` = groups, users, Person fields | R5; `load-access-group`, `load-field-access-group`, `load-field-tab-access-group`, `v2/menu-item/load-access-group` |
+| `rights_read` | who may do what on a BO, a field, a tab or a menu item; `subjects` = groups, users, departments, Person fields | R5; `load-access-group`, `load-field-access-group`, `load-field-tab-access-group`, `v2/menu-item/load-access-group` |
 | `rights_save` ✎ | the actions passed → exactly these subjects (or all / nobody), «выборочно» follows, read back | R5 steps 1–6, R6 rights |
 | `menu_read` | the sidebar tree: items, icons, BOs, views (kanban / timeline by field code), selective, filter | R6; `load-nav-items` per level |
 | `menu_save` ✎ | create GROUP / BO items (icon by meaning, checked), change an item's icon, views, name, code, place, counter, mobile flag; ungroup | R6 steps 1–3, §4; `create-menu-item`, `save-menu-item-icon-name`, `save-menu-item-bo-pages`, `save-menu-item-display-name`, `verify-menu-item-code` + `change-menu-item-code`, `save-menu-item-order-index` / `move-to-group-menu-item` / `take-out-of-group-menu-item`, `save-menu-item-need-count`, `save-menu-item-need-hide-in-mob-app`, `take-out-all-of-menu-item-group` |
@@ -1534,7 +1564,9 @@ their own on their card (§3).
     БЕЗОПАСНОСТЬ, loading `v2/user-profile/v2/load-person-profile-details` → `{surname, name, leader, position, phone,
     email, avatarFileId}` and `v2/person/v2/load-person-access-level`. ДАННЫЕ: Фамилия and Имя editable (the header
     name follows the typing before any save), Email / Должность / Телефон read-only, the role as a chip, «Сменить
-    аватар»; no company anywhere. ЯЗЫК СИСТЕМЫ lists the active languages (`v2/company/system-languages`).
+    аватар»; no company anywhere. ЯЗЫК СИСТЕМЫ lists the active languages (`v2/company/system-languages`);
+    the choice is `v2/person/change-language` P `{language}` (`RUS`, `ENG` …) → an empty body, and **it ends the session at once**
+    ("Illegal Session"): log in again, the new session has the new language.
     СОХРАНИТЬ → `v2/person/v2/update-person-access-level P {accessLevel:<the current level>}` +
     `v2/person/update-person-profile-details B {surname, name, leader, position, phone, email, avatarFileId}` +
     a re-load. A user who sends a higher level for themselves gets HTTP 403 `AccessDenied` and keeps the level.
@@ -1716,7 +1748,7 @@ What the head / employees / department flags open for a non-admin user: `[U]` �
   `accessForAll` (false = ВЫБОРОЧНО), `participants`,
   `authorsField{accessForContent, accessForHead, accessForAuthor, accessForEmployees, accessForDepartment, …}`
   (**null on untouched BOs — create the object**), `fromFields{<fieldId>: same flags}`,
-  `orgUnitRecordList[{id,type:GROUP|PERSON,name,…}]`, `orgUnitToAdd`, `orgUnitToDelete`.
+  `orgUnitRecordList[{id,type:GROUP|PERSON|DEPARTMENT,name,…}]`, `orgUnitToAdd`, `orgUnitToDelete`.
   Mapping: «Автор (инициатор)» = `authorsField.accessForAuthor`; «Содержимое поля» =
   `fromFields[fieldId].accessForContent`. `accessForAuthor` is true on every `fromFields` entry of
   `all`/`view` by default, and it opens nothing (below).
@@ -1756,11 +1788,16 @@ What the head / employees / department flags open for a non-admin user: `[U]` �
   `{jsonPart:"{\"businessObject\":{\"id\":\"<bo>\",\"nameMap\":{},\"recordNameMap\":{},\"chosenAccessRight\":true}}",orderIndex:0,isLast:true,id:null}`.
 - `load-org-field-record-list` params `{businessObjectId}` → the Person fields usable in rights
   `[{id,name,kind}]`. Some reference fields are not offered (a «Сотрудник» field may come back `[]`).
-- `load-org-unit-record-list` params `{filter:"", skipFirstCount:0}` → groups (and users). **Group ids in
+- `load-org-unit-record-list` params `{filter:"", skipFirstCount:0}` → groups, users and departments, 20 a page, deleted ones left out `[C]`. **Group ids in
   the API have no `G-` prefix**; the archive's `orgUnitIds` use `G-<id>`. A group's id is its `PersonGroup`
   record id `[C]`.
 - Field rights: `load-field-access-group` params `{businessObjectId, fieldId}`;
-  `save-field-access-group` body `{businessObjectId, fieldId, accessGroup}` — only `view` + `edit` matter.
+  `save-field-access-group` body `{businessObjectId, fieldId, accessGroup}` — only `view` + `edit` matter. The save is read back
+  only after 5-6 s, and a second save of a field that never had rights before that answers 500 "accessGroupId == null": poll
+  `load-field-access-group` between two saves `[C]`.
+  **Setting a system field's rule again after an import opened it** (`MYBPM-IMPORTS.md` §8): for about 3 s after the apply it still reads as the
+  old rule, and a save in that time is lost - wait until it reads open, then save with every unit in `orgUnitToAdd`. A tab reads open at once
+  and takes the rule at once `[C]`.
   The UI follows it with `save-bo-field-chosen-access-right` — **PARAMS** `{boId, fieldId, chosenAccessRight}`
   (`true` while any action is not «все», `false` turns the field's lock off) `[C]`; a flag written right after
   the rights can be overtaken by a late earlier write — read the field's `chosenAccessRight` back `[C]`.
@@ -1780,8 +1817,9 @@ What the head / employees / department flags open for a non-admin user: `[U]` �
 - Also seen on the controller: `load-field-access-author-person-list`. Dictionary options:
   `load-dictionary-bo-field-options {boId}`.
 - **Group rights travel in an archive** `[C]` (export with «Права доступа»; the import puts the groups
-  back). An archive WITHOUT an access DTO leaves the rights untouched. The export also writes each mentioned
-  group as an `ExportStructInstanceDto` (`boCode:"PersonGroup"`). «Из поля → Содержимое поля» may come back
+  back). An archive WITHOUT an access DTO keeps the rights of the BO and of its ordinary fields; **the tabs and system fields
+  of its BO line are open to everyone after the apply** (`MYBPM-IMPORTS.md` §8). The export also writes each mentioned
+  group as an `ExportStructInstanceDto` (`boCode:"PersonGroup"`), and a group without that line is dropped from the right. «Из поля → Содержимое поля» may come back
   unchecked after a re-import — re-check `fromFields` after an import that carried rights.
 
 ## 4. Sidebar menu — controller `v2/menu-item`
@@ -1799,7 +1837,7 @@ Everything in this section is `[C]`.
   give it the rule-12 form yourself. An archive carries the code as `MenuItemStructDto.menuItemCode`
   (`MYBPM-IMPORTS.md` §5e).
 - The rest of an item, one call per property, all `P`, empty answer `[C]`: name —
-  `save-menu-item-display-name` `B {menuItemId, languageMap:{RUS:…}}`; the unread counter —
+  `save-menu-item-display-name` `B {menuItemId, languageMap:{RUS, ENG, KAZ, QAZ}}`; the unread counter —
   `save-menu-item-need-count {menuItemId, needCountMenuItem}`; hiding in the mobile app —
   `save-menu-item-need-hide-in-mob-app {menuItemId, needHideInMobApp}`; place — inside one list
   `save-menu-item-order-index {menuItemId, orderIndex}`, root → group (or group → group)
@@ -1978,9 +2016,9 @@ dictionary `bo-d-draggable` — no prefix). The same list serves both routes: `s
   `v2/menu-item/save-access-group` params `{menuItemId}`, body = the access group itself (same shape as BO
   rights: groups through `view.orgUnitToAdd` / `orgUnitToDelete`, `accessForAll:false`); then
   `save-menu-item-chosen-access-right` params `{menuItemId, chosenAccessRight:true}` (the UI sends it after
-  saving). Only `view` matters for navigation.
+  saving). Only `view` matters for navigation; another user's sidebar follows a saved right 4-5 s later.
 - **WRONG** (fails with `NoBoWithId` for menu items): `v2/business-objects/load|save-business-menu-access-group`.
-- **They travel in an archive** `[C]`: the item's `MenuItemStructDto` gets `chosenAccessRight:true`
+- **They travel in an archive** `[C]`, those of an item with a BO only, never a folder's: the item's `MenuItemStructDto` gets `chosenAccessRight:true`
   + `accessGroup` (the `AccessStructDto` action shape, `orgUnitIds:["G-<id>"]`)
   (`MYBPM-IMPORTS.md` §0.5d, §0.15, §5e). The calendar and timeline views of
   `boPages` travel too — the timeline as `timelineFieldCode` (a `PERIOD` field's code) — `[C]`;
@@ -2103,16 +2141,20 @@ Sidebar item **«Настройки»** (top level by default, or inside the com
    wait side by side, each applies on its own `[C]`. An analysis that crashes gives a row «Возникла ошибка, при
    анализе импорта» and no message at all (trap 86).
 2. **Click that log row** → a full-screen dialog opens:
-   - left tree: **«Информация»**, **«Ошибки»**, then one node per BO in the archive, labelled
+   - left tree: **«Информация»**, **"Права"** with a counter (only when the package holds rights of named users and
+     groups, below), **«Ошибки»**, then one node per BO in the archive, labelled
      **`<вид объекта>/<имя БО>`** — the first half is the object's CATEGORY (a `BO_DICTIONARY` is
      «Справочник/…» whatever its `boGroupOldId`), not its BO group `[C]`;
      `load-import-bo-infos` returns that same `boCategory` per row;
    - «Информация» = Дата импорта / Автор импорта / Импортированный файл (read-only) + **«Описание
      импорта»**, a required free-text area — this is where the log's description column comes from;
-   - «Ошибки» = a table Бизнес объект / Тип ошибки with a detail pane («Выберите ошибку из списка» when
-     empty). An archive that parses cleanly leaves it empty;
-   - a BO node = the **pre-apply diff**: «Добавленные поля» (метка / код / тип), «Изменённые поля»,
-     «Добавленные вкладки», «Добавленные виджеты», «Изменённые виджеты», each «Не найдено» when empty.
+   - «Ошибки» = a table Элемент / Тип ошибки; a click on a row fills the right pane "Информация об ошибке"
+     («Выберите ошибку из списка» until then). An archive that parses cleanly leaves it empty;
+   - a BO node = the **pre-apply diff**: "Добавленные поля", "Измененные поля" (Наименование поля / Код поля / Тип поля),
+     "Поля, которых нет в пакете", "Добавленные вкладки", "Добавленные виджеты", "Измененные виджеты", each
+     «Не найдено» when empty. **"Поля, которых нет в пакете" can delete** `[C]`: the link "Не удалять" in a row's column
+     "Режим" opens "Не удалять" / "Удалить"; the choice is saved at once and the column "Что произойдёт" turns to a red
+     "Будет удалён". "Для всех таких полей" above the table sets every row (it reads "Выберите" while the rows differ).
    - buttons **ПРИМЕНИТЬ** (green, left) / **ПРЕКРАТИТЬ** (right).
    - a settings item of the archive (§5n) is a node «Настройки/<kind name>» — e.g. «Настройки/Выставление
      сервисов»: «Статус импорта» «Будет обновлён», «Изменения» «Содержимое настроек», «Параметры настройки»
@@ -2189,12 +2231,92 @@ standard JSON envelope (§1), except the upload which is multipart. Order, exact
   `BUSINESS_OBJECT` / `DICTIONARY` (code `<code>#BUSINESS_OBJECT` / `<code>#DICTIONARY`), `MENU` (`<code>#MENU`),
   `OTHER` with `entityKind:"BO_GROUP"` (code = the group id) — **a BO group the import created is deleted
   too**. `restoreItems` = what it changed: a BO it updated (`accessRightsBoChanged:true` when only its rights
-  changed), a settings kind (`category:"SETTINGS"`, code `__SETTINGS__<KIND>#SETTINGS`). After `rollback-import`
+  changed), a settings kind (`category:"SETTINGS"`, code `__SETTINGS__<KIND>#SETTINGS`).
+  **`deleteItems` can also hold living users and groups** `[C]`: `entityKind:"BOI"`, `name` = the BO's name («Пользователи»), `code` = the
+  record id, `parentId` = the BO id - a unit whose line in the archive has no source `ACCESS_RIGHTS` / `SETTINGS` counts as created by the
+  import even when it was on the stand before (`MYBPM-IMPORTS.md` §8). After such a rollback the user cannot log in («Пользователь
+  удален»). Do not roll back, or bring them back at once: `v2/business-object-instance/restore-bo-instance` P `{businessObjectId,
+  boInstanceId:["<record id>"]}` (a name the archive wrote stays).
+  **A rollback does not give back** `[C]` a right taken from a unit that has no unit line in the archive - set it again by hand (R5).
+  **It takes such units out of more rules than the import wrote** `[C]`: undoing a rights line, out of the BO's own actions and of every field's
+  rule, also of a field the import never touched. Read these rules before the rollback and save the missing units after it (R5); the
+  loss shows at once. A package of rights comes back exactly; the preview lists each of its rights as `holder-access:<id>`.
+  **It opens rules itself** `[C]`: every system field and tab of a BO whose BO line it rolls back (a tab also when that line lacks its
+  `TAB_GROUP`) is open to EVERYONE after it, also one closed again after the apply. A tab whose rule the import's
+  rights line set is the exception: it stays as it stands, not as it was before the import - set the former rule by hand (R5).
+  Read the closed rules before the rollback and save them after it (R5): a tab reads open at once, a system field up to 5 s later,
+  and a save before it reads open is lost (§3). **A menu item loses viewers** `[C]`: it comes back as it was before the import, but
+  only with the viewers whose unit line the archive has - with none of them it is open to nobody (R6 gives them back). **A folder (`GROUP` item)
+  the import opened stays open** `[C]`: its lock comes back, its viewers do not. **The mark of every rule lost this way** `[C]` is
+  `chosenAccessRight: true` on a place whose rule reads open to everyone: a tab or a system field of `load-business-object-by-id` (`formFields[].tabs[]`,
+  `formFields[]`), a folder of `load-nav-items`. Look for it after a rollback, ask who saw these places and close them again (R5, R6). After an APPLY the same
+  mark, also on the BO itself (`chosenAccessRight` of `load-business-object-by-id`), an ordinary field or an item with a BO, says that the archive brought the lock without the
+  rule (`MYBPM-IMPORTS.md` §8). A lock may also stay on after someone set the rights back to «ВСЕМ» by hand, so ask before closing. After `rollback-import`
   the BO answers `NoBoWithId` and the menu items are gone. The process ends `isFinished: true` at whatever
   percentage (0, 25 and 75 are seen, for the apply too) — do not wait for 100.
-- **An import never deletes** `[C]` (`MYBPM-IMPORTS.md` §8): fields, TAB_GROUPs and single tabs that a
-  re-imported archive no longer carries stay on the BO with the same ids, and the fields on a dropped tab
-  keep their `tabId`. Delete them with `deletedFieldIds` of `save-business-object-portion` (R1).
+- **An import deletes nothing unless it is told to** `[C]` (`MYBPM-IMPORTS.md` §8): fields, TAB_GROUPs and single
+  tabs that a re-imported archive no longer carries stay on the BO with the same ids, and the fields on a dropped tab
+  keep their `tabId`. **Between the analysis and the apply a field can be marked for deletion** `[C]`:
+  `load-import-bo-record` lists the BO's fields that the archive lacks in `structureInfo.untouchedFields[]`
+  `{fieldCode, fieldName, type, mode}` ("Поля, которых нет в пакете" on the BO's page of the import dialog), `mode`
+  = `KEEP` ("Не удалять", the default) or `DELETE` ("Удалить"):
+  - one field: `save-import-field-deletion-mode` P `{importId, boCode, fieldCode, mode}`; all of the BO's
+    ("Для всех таких полей"): `save-import-field-deletion-mode-for-bo` P `{importId, boCode, mode}`; both answer an
+    empty body - read `load-import-bo-record` back. Otherwise delete with `deletedFieldIds` of
+    `save-business-object-portion` (R1).
+  - A whole `TAB_GROUP` the archive lacks is in the list too. `DELETE` on it removes only the group `[C]`: the fields on
+    its tabs stay on the BO with the `tabId` of a tab that is gone - off the form, values kept (§5b). Set `DELETE` on
+    those fields as well, or leave the group on `KEEP`.
+  - The effect is that of the constructor's delete `[C]`: the field leaves the BO, the records keep its stored value
+    (`load-boi-values` still answers it), and **a menu item whose kanban is on the field goes with it - no analysis
+    error says so**.
+  - A rollback, or a later import that carries the field, brings it back with the same id and the records show their
+    values again; the removed menu item does NOT come back `[C]`.
+  - After an export of chosen fields only ("Part of a BO" below) every other field of the BO is in this list: never set
+    `DELETE` for the whole BO there.
+- **A field whose tab the stand does not have is dropped unless you decide** `[C]`: the analysis answers an error
+  `FIELD_TAB_NOT_FOUND` ("В принимающей системе нет вкладки, в которой находится поле") with `newFieldInfo`, the
+  archive's `tabGroupCode` / `tabCode`, `availableTabs[]` `{tabGroupCode, tabGroupName, tabCode, tabName}` and
+  `tabApplyMode: "SKIP"`. It does not block the apply. The choice ("Что сделать с полем"):
+  `save-import-tab-resolution` P `{importId, errorId, applyMode, selectedTabGroupCode?, selectedTabCode?}` -
+  `SKIP` ("Не переносить": the field is not imported), `USE_EXISTING` ("Выбрать существующую вкладку", with the two
+  codes of a row of `availableTabs`) or `CREATE` ("Создать вкладку внизу": a new `TAB_GROUP` with the archive's
+  codes; the tab's label is its code when the archive has no `TAB_GROUP` field - rename it; a rollback takes the field away
+  and leaves this group on the form, empty - delete it like a field, `deletedFieldIds` of R1). The error stays in the
+  list with the chosen mode. On screen: «Ошибки» → the row → "Что сделать с полем" at the foot of the right pane;
+  "Выбрать существующую вкладку" saves at once with the first available tab, shown as a chip "<группа> / <вкладка>".
+- **A rights-only package** `[C]` (lines `HolderAccessSliceDto`, `MYBPM-IMPORTS.md` §7) has no BO page:
+  `load-import-bo-infos` answers `[]`, the rows are on the dialog's tab "Права" -
+  `load-import-holder-access` P `{importId, boCode?}` → `{businessObjects:[{boCode, boName, instanceCount}],
+  rows:[{rowId, boCode, name, existsOnTarget, holderMissing, anchorMissing, targetOnly, applyMode}]}`. Without
+  `boCode` only the first BO's rows come: ask per BO of `businessObjects`.
+  - **Applied as it is, it also TAKES RIGHTS AWAY** `[C]`: every right that a holder named in the package has in the
+    company and the package lacks - also on BOs, reports and menu items the package never mentions; `businessObjects` lists them all
+    (`boCode` = the code of the report or item) - comes as a row `targetOnly: true` already set to `UPSERT`, and the apply removes it. An
+    action open to everyone stays open: a row of it only drops the stored unit. Holders
+    the package does not name keep theirs. An action that loses its last holder becomes "никому", not "всем".
+  - To only add: `save-import-holder-access-mode-for-bo` P `{importId, boCode, applyMode: "CREATE_ONLY"}` for EVERY code of
+    `businessObjects` before the apply; a code that is not among them answers an empty 200 and does nothing `[C]`, so read the rows back (one row: `save-import-holder-access-mode` P `{importId, rowId, applyMode}`). Modes:
+    `CREATE_ONLY` "Только добавление", `UPSERT` "Обновление", `IGNORE` "Игнорировать".
+  - A row with `holderMissing` (no such user or group) or `anchorMissing` (no such BO or field) changes nothing and
+    does not block the apply; `load-import-errors` then has `ACCESS_RIGHTS_ORG_UNIT_NOT_MAPPED` for the holder,
+    `ACCESS_RIGHTS_BO_UNSATISFIED_DEPENDENCY` for the BO code. A right added to an action open to everyone leaves it open.
+  - The rollback gives the rights back exactly `[C]`.
+  - On screen: the node "Права" - a button per BO with its count, a table "Право" / "Что произойдёт" / "Режим" with the
+    three modes on every row, and "Для всех прав этого объекта" for all of them. Before ПРИМЕНИТЬ read "Что произойдёт":
+    a red "Будет удалён" is a right the apply takes away; "Держатель не найден" and "Место права не найдено" are the
+    rows that change nothing `[C]`.
+- **Reading the rights diff** `[C]` (`accessRightsInfo` of `load-import-bo-record`: `before` = the stand, `after` = the apply; `null` = no rule =
+  open to everyone):
+  - A unit under a conflict stands in `after` with the ARCHIVE's id, before the mapping and after it; after the mapping it has the chosen unit's
+    name. So match it with `before` by type and name, not by id. `fromFields` have the stand's field ids on both sides.
+  - A unit deleted on the stand stays in the BO's rights, and an export made after the deletion has no line for it: `after` names it `XXX`
+    and the apply drops it. Nobody loses anything; `load-org-unit-record-list` does not list a deleted unit.
+  - The diff is read live: after the apply `before` = the state after it, so note the former rules before the apply if they may be needed.
+  - A tab's rule that the stand ignores (no BO line with its `TAB_GROUP`, `MYBPM-IMPORTS.md` §8) has no row and no error.
+  - HTTP 500 `NoPersonWithId` «Не найден Пользователь» instead of the record = the BO's rights hold a user id that does not exist (an
+    import wrote `P-<group id>`). `load-access-group` does not show it, the export's rights line does. Take it out: `save-access-group` with
+    `orgUnitToDelete: [{"id":"<that id>","type":"PERSON"}]` on the action that holds it.
 - **An import checks no string of a BO line** `[C]` — neither the request reject check nor the HTML cleaner
   of §8 runs, so HTML, labels and codes are stored verbatim. A string the reject check would refuse (CSS
   `transform` / `text-transform`, a DOM event name such as `onstart` inside any word, «Platform: X» inside
@@ -2243,7 +2365,7 @@ standard JSON envelope (§1), except the upload which is multipart. Order, exact
   (`load-business-object-name`, `load-bo-fields-for-drag` by id answer). An archive that carries the same
   `oldId` again brings it back with all its OLD fields beside the new ones; the old fields keep their
   `gridPosition` and overlap the new layout, and the analysis diff lists only the new fields as «added», with
-  no warning `[C]`. Only the BO itself comes back: the menu items, other BOs' `BO` fields and composite links that
+  no warning `[C]`. Its old rights come back as well, though the archive has no rights line: after a rollback `[C]`, after a deletion `[I]`. Only the BO itself comes back: the menu items, other BOs' `BO` fields and composite links that
   `delete-business-object` removed with it stay gone (§5b «Delete a BO») `[C]`. A revived `BO` field whose dictionary was removed by a ROLLBACK keeps the dead id:
   `v2/script/load-bo-field-options` (opening the dropdown on a record) answers «Cgf5V16VU4 :: … данный
   бизнес-объект не существует» `[C]`; a dictionary removed by `delete-business-object` stays resolvable
@@ -2260,7 +2382,8 @@ standard JSON envelope (§1), except the upload which is multipart. Order, exact
   id the stand does not know: `{selectInstance:{boId, exportedOrgUnitType, exportedOrgUnitName,
   exportedOrgUnitId, selectFromIds}, isResolved, sourceMap}` `[C]`. `apply-import` refuses while one is open
   («Conflicts have to be resolved before applying») `[C]`.
-  **Conflict or error** `[C]`: when the stand has no unit with the archive's id, the analyzer looks for units of
+  **Conflict or error** `[C]` (only for an archive with a rights line of a BO; an unknown viewer of a menu line alone is dropped without
+  either): when the stand has no unit with the archive's id, the analyzer looks for units of
   that KIND in the company — **at least one** (any group, for a group) → a `SELECT_INSTANCE` conflict with them as
   candidates; **none at all** → no conflict but an analysis error `ACCESS_RIGHTS_ORG_UNIT_NOT_MAPPED` («В правах
   доступа указан пользователь, группа или департамент без сопоставления в целевой системе», Элемент = the BO
@@ -2276,8 +2399,8 @@ standard JSON envelope (§1), except the upload which is multipart. Order, exact
   conflictId, searchValue:"", paging:{limit:20, offset:0}}` → the unit BO's registry rows `{businessObjectId, heads, records:[{instanceId,
   values:[{fieldId, value, displayValue}], state}], totalHits}` — the shown name is `values[].displayValue`, and DELETED
   units are listed too, with `state:"REMOVED"` (do not map onto one; the UI shows such a row exactly like a live
-  one, trap 83) `[C]`. The candidates are fixed at the analysis: a unit created later is not offered — analyse
-  again. Resolve: `resolve-conflicts` P `{importId}` B `[{conflictId, selectInstance:{selectedBoiId}}]` →
+  one, trap 83) `[C]`. The candidates are fixed at the analysis: a unit created later is not offered — upload
+  the file anew (`analyze-file-data` on an analysed import answers HTTP 500). Resolve: `resolve-conflicts` P `{importId}` B `[{conflictId, selectInstance:{selectedBoiId}}]` →
   `isResolved:true` `[C]`. There is NO «create» choice — the import never creates a group; the chosen unit
   is left as it is while its record line is «Только создание» (the default); a line set to «Обновить поля» writes
   the source record onto it — a group's name, head and members, a user's name, phone and e-mail, which is the
@@ -2316,7 +2439,8 @@ that is the platform itself `[C]`. A clean archive analyses as `status:"ANALYZED
 - **«Не найден бизнес-объект для пункта меню» on a BO the archive itself carries** `[C]` = the stand dropped
   that BO line silently, its menu item has nothing to open. Cause: a BO map key written as `[]` instead of `{}`
   (`boTabs`, `nativeFields`, `kanbanCardTemplates` …; only `bos`, `printForms`, `dictionaryFields` are lists —
-  `MYBPM-IMPORTS.md` 0.9 rule 5). Cancel the import, fix the archive, re-upload.
+  `MYBPM-IMPORTS.md` 0.9 rule 5), or a field's `label` as a plain string instead of `{"rus": "…"}`. Without a menu item
+  there is no error at all: the BO is only missing from `load-import-bo-infos` - count its rows against the archive. Cancel the import, fix the archive, re-upload.
 - **The intra-archive reference survives the analyzer and the apply** `[C]`: the importer resolves a
   reference (by `oldId`, or a `BO_PANEL` plus the BOs it shows) to a line of the SAME archive. APPLY `[C]` too: a TABLE field
   pointing at a BO on an earlier line of its archive applied clean, the target kept its `oldId` as its id and
@@ -2389,7 +2513,7 @@ block). The page then does
 
 ### Export tab
 
-- Layout `[C]`: **four baskets** — «Бизнес-объекты», «Элементы меню» and «Аналитика» each with a grey ⊕ right of
+- Layout `[C]`: **five baskets** — «Бизнес-объекты», "Права доступа", «Элементы меню» and «Аналитика» each with a grey ⊕ right of
   the caption, «Настройки» with a chevron instead; a right pane **«Зависимости:»** («Зависимости не найдены» when
   none); button **«Выгрузить»**. A filled basket's caption carries its count — «Бизнес-объекты (N)» — and a link
   **«Очистить все»** at its right; an empty basket shows the caption alone. Each basket has an API (§0U R4a); the
@@ -2408,15 +2532,20 @@ block). The page then does
   - Элементы меню: source `struct/load-unexported-menu-records {}`; the labels are localized (code `analytic` →
     «Аналитика», `business_objects` → «Бизнес», `company` → «Компания», `settings` → «Настройки»); on close
     `struct/save-menu-export-records` BODY = the picked rows + `isMenuExport: true`.
-  - Аналитика: source `struct/load-unexported-report-records {}` → report groups, each row «Группа отчётов/<имя>»;
+  - Аналитика: source `struct/load-unexported-report-records {}` → groups, "Группа отчётов/<имя>", and under each its
+    reports, "<имя> (<код>)";
     on close `struct/save-report-export-records` BODY = the picked rows + `isReportExport: true`.
   - Each save is followed by `load-*-export-records`, `count-*-export-records` and `struct/load-bo-dependencies {}`.
+  - "Права доступа" differs `[C]`: its popover lists groups, users (the e-mail beside the name) and departments
+    (`/v2/org-unit/load-filtered-org-units`), and **each tick is saved at once** (`struct/save-holder-access-export`).
 - **A BO row** reads **`<группа БО>/<имя БО>`** (e.g. «Бизнес-объект/БО с текстом») with three checkboxes
   **Структура / Права доступа / Скрипты** — they decide which DTO lines the archive gets: `BoStructDto` /
   `AccessStructDto` / `BoScriptVersionsStructDto` + `ScriptDefStructDto`, `MYBPM-IMPORTS.md` §5d. A click saves at
   once: «Права доступа» → `struct/change-export-is-access-rights` P `{boId, value}` `[C]`. «Скрипты» is disabled
   on a BO without a script, and **the last ticked box of a row is disabled** — a row exports at least one part. The
-  row also has a collapse chevron and a trash icon.
+  row also has a collapse chevron and a trash icon. An open row lists what each part holds `[C]`: "Структура" - "Все поля"
+  and a box per field and widget; "Скрипты" - "Все скрипты", a box per hook kind (grey = the BO has none), "Изменение
+  поля" with a box per field script, "Локальные методы". A click is saved at once ("Part of a BO" below).
 - **The trash icon takes ONE item out of its basket** `[C]` — confirm «Удаление элемента — Удаление элемента
   `<имя>`» (for a menu item the confirm names its CODE, e.g. «company», not the label) with ДА / НЕТ; ДА →
   `struct/remove-{bo,menu,report}-export-records` BODY `["<id>"]` — **the item itself is untouched**.
@@ -2431,10 +2560,31 @@ block). The page then does
 - **«Очистить все» is per basket, but the BO one clears them all** `[C]` — every one confirms «Удаление —
   Удаление списка» ДА / НЕТ, then:
   - Бизнес-объекты → `struct/clear-export-records` — on the server it empties EVERY basket (BOs, menu items,
-    settings kinds, report groups; «Глобальные методы» stays as it was), **while the screen keeps showing the
+    settings kinds, report groups; "Права доступа" and «Глобальные методы» stay as they were), **while the screen keeps showing the
     other baskets until a reload** (trap 87);
   - Элементы меню → `struct/clear-menu-export-records`; Аналитика → `struct/clear-report-export-records`;
   - Настройки → `struct/clear-settings-export-kinds` + `struct/change-export-is-global-methods {value: false}`.
+- **Part of a BO** `[C]`: a BO in the basket may go out with chosen fields and scripts only.
+  `struct/load-bo-export-scopes` B = an array of BO ids → `[{boId, fields:[{code, name}], scriptFields:[{code, name}],
+  presentScriptKinds:[…]}]` (widgets are among `fields`). Then, for a BO already in the basket:
+  `change-export-structure-fields` B `{boId, all, codes}`; `change-export-scripts` B `{boId, allKinds, kinds,
+  allFields, fieldCodes}` with the kinds `ON_OPEN_FORM | ON_CLOSE_FORM | AFTER_SAVE | ON_INSTANCE_CREATION |
+  ON_FIELD_CHANGE | METHODS`; `change-export-is-structure` / `change-export-is-scripts` P `{boId, value}`. The basket
+  row shows the choice in `structureFieldCodes`, `scriptExportKinds`, `scriptFieldCodes` (`null` = all). The
+  archive's BO line then carries only the chosen fields, and its script line names the kinds it holds, so an import
+  keeps the other hooks of the stand (`MYBPM-IMPORTS.md` §5d) `[C]`.
+- **"Выгрузить только опубликованные версии скриптов"** `[C]` - a box beside «Выгрузить», shown only while a BO with
+  scripts is in the basket - is one switch for the whole export:
+  `struct/load-export-only-published-script-versions` → `true` / `false`,
+  `change-export-only-published-script-versions` P `{value}`; the stand keeps it like the baskets - read it before you
+  export.
+- **Chosen global methods** `[I]`: `struct/load-global-methods-export` → `{methods:[{name}], selectedNames}` (`null` =
+  all), `change-export-global-method-names` B `{boId: null, all, codes: [<method names>]}`; on screen the methods are
+  listed under the ticked «Глобальные методы» ("Нечего выбирать" when the company has none `[C]`).
+- **The basket "Права доступа"** `[C]`: the rights of chosen users, groups and departments without any BO or structure.
+  `struct/save-holder-access-export` B = an array of `"P-<personId>"` / `"G-<groupId>"` / `"D-<departmentId>"`, the
+  whole list each time (`[]` clears it); `load-holder-access-export` → the same strings. The usual
+  `export-company-structure` then writes one line per right; the stand keeps the list, so clear it afterwards.
 - **The whole screen has an API** — baskets + download, see §0U R4a; the basket writes included (`remove-*` takes id strings).
 
 ### Checking the result of a structure import
@@ -2901,7 +3051,8 @@ editor route, TWO controllers and a versioned diagram.
   `in-work-bo-process-version` is the same for «в работу»; on a version that is the test one it keeps only
   `isWork` and the stand at once creates a new test version (a copy, the next free number) `[C]` — as with scripts.
   A copy carries the run ways too `[C]`. What each exports and imports
-  as: `MYBPM-IMPORTS.md` §5c (work → `workProcess`, test → `processVersions.<id>`, the rest not exported).
+  as: `MYBPM-IMPORTS.md` §5c (work → `workProcess`, test → `processVersions.<id>`, the rest not exported; a version
+  without a Script or Switch figure comes out EMPTY, without a word `[C]`).
   **A process made in the constructor has only a TEST version, and a test version runs — by hand and by its
   run ways — only for test (DEV) records** `[C]`: publish it with `in-work-bo-process-version` (UI «в работу»)
   before ordinary records start it. An imported `workProcess` is already the work version.
@@ -2928,7 +3079,7 @@ editor route, TWO controllers and a versioned diagram.
   REPEAT_COUNT | EXPIRATION_DATE`), `.startTime` (a real UTC instant, `"YYYY-MM-DDThh:mm:00Z"`),
   `.startRepeatTime` (a date, `"…T00:00:00Z"`), `.endRepeatTime`, `.repeatCount`, `.interval`,
   `.daysOfWeek`, `.dayOfMonth` `[C]` (stored and read back as sent). **It has not been seen
-  to fire** `[U]` — no process record even 16 hours after `startTime` (`MYBPM-IMPORTS.md` §5c `runWayMap`).
+  to fire** `[U]` — no process record a day after `startTime`, on a published version too (`MYBPM-IMPORTS.md` §5c `runWayMap`).
   A `dotPath` with `value: undefined` (i.e. the key left out of the JSON) deletes, e.g.
   `runWayMap.<id>` removes a run way. The process field must be a `type:"BO"` field of the process BO with
   `viewType` `SINGLE` or `FIELDS` (the dialog lists no other); `fieldIdsSet` holds ids of the TARGET BO's
@@ -3518,8 +3669,8 @@ POST /web/struct/remove-bo-export-records     BODY [ "<boId>", … ]       ← i
 then the two calls above. a small script doing exactly that is enough; picking the BOs
 in the UI first (⊕ right of «Бизнес-объекты (N)») remains the manual alternative.
 The «Зависимости:» pane lists what the selection needs («Структура у "Главная" имеет зависимость от:
-"Встречи", "Инициативы", "Задачи"» with a «Добавить в экспорт» link each and «Подтвердить все
-зависимости»); **unconfirmed dependencies do not block the export** — the archive then holds only the
+"Встречи", "Инициативы", "Задачи"» with a «Добавить в экспорт» link each and "Подтянуть все
+зависимости"); **dependencies left out do not block the export** — the archive then holds only the
 selected BOs. The file name's company slug (`MyBPM-export-<COMPANY>-…`) is not the tenant you
 are working in `[U]`.
 
@@ -3732,6 +3883,29 @@ body   {"name":"<any label>",
 - Work on a **test version** (`in-test-bo-script-version` / the «Версия: N (Тест)» switch in the dialog) —
   it does not protect against the trap above (all versions are decoded together) but keeps a working
   hook out of an experiment's way.
+
+#### The script journal - what the scripts did on a record `[C]`
+
+Off by default, switched on per BO, for administrators only `[I]`: a user of another access level sees neither the
+switch nor the button below. All params in P of `v2/script-execution-journal`:
+
+| method | params | answer |
+|---|---|---|
+| `load-settings` | `{boId}` | `{scriptExecutionJournalEnabled, canEdit}` |
+| `save-settings` | `{boId, enabled}` | empty body; **the new value is read back only some seconds later** - poll `load-settings` before you run a script to look at |
+| `load-runs` | `{boiId, offset, limit}` | `{items: [{runId, startedAt, finishedAt, durationMs, success, trigger, scriptName, truncated}], total}`; an unknown record answers an empty list, not an error |
+| `load-run-body` | `{runId}` | `{runId, body}` - HTML, one `<div class="sj-line …">` with a time per step |
+
+- A run made while the journal was off is not there. Runs of "Создание инстанции" and of the after-save hook are recorded
+  `[C]`; the other hooks, field scripts and methods too `[I]`. **A TEST record's runs are not**: its scripts run and `load-runs`
+  stays empty `[C]`.
+- In an archive it is the BO key `scriptExecutionJournalEnabled`: **an import whose BO line lacks the key turns the
+  journal off**.
+- On screen `[C]`: the switch "Журнал исполнения скриптов" stands above the canvas of "Настройка скрипта", only while the
+  dialog is on the PUBLISHED version and one of its scripts is open (the test version, on which the dialog opens, has no
+  switch). The button "Журнал скриптов" is in the header of a saved record's card, only while the journal is on: a dialog
+  with the runs on the left (time, trigger, "успех" / "ошибка"; it asks for 100) and the steps of the chosen run on the
+  right.
 
 #### The script language — what a `Set blocks.<id>` / `Set expressions.<id>` may hold `[C]` unless marked
 
@@ -4516,6 +4690,7 @@ appears when the referenced BO has a field pointing back).
 | `removeType` `STRIKETHROUGH` / `HIDE` / `DISCONNECT` | «Поведение» → «При удалении объектов <BO>» «Зачеркнуть / Скрывать из списка / Разорвать связь…» | see below |
 | `needChangeParentBoByLinkedBo` (default `true` on EVERY field) | «Поведение» → «При добавлении/изменении объекта(ов)» «Изменить бизнес объект "<BO>"» (`true`) / «Не изменять…» (`false`) | see below |
 | `copyFromFieldId` = another `BO` field of the same BO | «Отображение» → «Логика отображения значения» → «Из другого поля» | the field is filled with a COPY of that field's value on every save of the record (stored, not just shown); emptied when the source is emptied `[C]` |
+| `restrictValuesFromFieldId` = another `BO` field of the same BO, on the same referenced BO | «Отображение» → «Логика отображения значения» → «Ограничить значениями из поля» | the picker offers only the records that field holds in this card `[C]`; see «Ограничить значениями из поля» below |
 | `needMarkNew` | «Поведение» → «Помечать новые» | client code: rows with `isNew` (or state NEW) render in bold and new ones are put on TOP instead of the sort order `[I]` |
 | `needAddToParticipants` | «Добавлять в участники и уведомлять об добавлении» — in the TOP checkbox list of the gear (with «Необходимо заполнить»…), only when the referenced BO is kind `PERSON`; its constructor save also sends `tableColToShow:true` — the field becomes a registry column `[C]` | the person put into the field becomes a participant of the record and gets the bell event «Вас добавили» `[C]` (also through the script-less §6a cycle); adding yourself raises no notification. What a participant gains: §3 «What each subject opens» |
 | `isHeightDynamic` | «Отображение» → «Динамическая высота» (`BO` only) | see «Tables» in `MYBPM-IMPORTS.md` §3 |
@@ -4562,7 +4737,7 @@ appears when the referenced BO has a field pointing back).
   of that BO. The form cycle also keeps only the first id when a `SINGLE` field is given several.
 - **`needMarkNew` and `needAddToParticipants` are DROPPED on a field that is being ADDED** (like
   `useAsKeyInMigration`) — set them in a follow-up patch. `viewType`, `removeType`, `isKindAddForSelect`,
-  `isHeightDynamic`, `linkedFieldId`, `copyFromFieldId` are kept on add. The archive import is the mirror
+  `isHeightDynamic`, `linkedFieldId`, `copyFromFieldId`, `restrictValuesFromFieldId` are kept on add. The archive import is the mirror
   image: it keeps `needMarkNew` / `needAddToParticipants` on a created field but LOSES
   `needChangeParentBoByLinkedBo: false` there (`MYBPM-IMPORTS.md` §3 «Reference fields»).
 - **A field referencing a composite (`CO`)** — add it like a `BO` field (`generate-business-form-field
@@ -4588,8 +4763,8 @@ appears when the referenced BO has a field pointing back).
   after such a failure = the first apply went through. It is a transient memory limit of the stand,
   not the payload — retry, then check what was stored before retrying a create or cancelling.
 - In the export (`MYBPM-IMPORTS.md` §3 «Reference fields») `linkedFieldId` becomes
-  `boRefStruct.linkedFieldCode` and `copyFromFieldId` becomes `copyFromFieldCode` — both by CODE — and
-  `linkedCoSettings` becomes a map `{"<source BO code>": {linkedFieldCode, removeType}}`. All three import
+  `boRefStruct.linkedFieldCode` and `copyFromFieldId` becomes `copyFromFieldCode`, `restrictValuesFromFieldId` becomes `restrictValuesFromFieldCode` — all by CODE — and
+  `linkedCoSettings` becomes a map `{"<source BO code>": {linkedFieldCode, removeType}}`. All of them import
   back `[C]`.
 
 #### «С фильтром» and «Зависимость полей» of a `BO` field `[C]`
@@ -4654,6 +4829,29 @@ field holds. Only a `BO` condition offers it `[I]`.
   creates an empty one too. Re-read with the owner's id until it returns the id you patched in.
 - Archive form (`fromFieldCodes`): `MYBPM-IMPORTS.md` §3 «Reference fields — «С фильтром» and «Зависимость
   полей» in an archive».
+
+**«Ограничить значениями из поля» (`restrictValuesFromFieldId`)** — the choice narrowed to the records another `BO` field of
+the same card holds `[C]`. The shorter way to what «Из поля "X"» does with a filter condition, when both fields reference
+the same BO. The server applies it itself, in `load-bracket-ref-boi-table` and `load-all-bracket-ref-boi-ids`, in every view.
+- Set it with a one-field patch `{fieldId, restrictValuesFromFieldId: <source fieldId>}`; remove it with
+  `{fieldId, deleteRestrictValuesFromFieldId: true}` - `restrictValuesFromFieldId: null` changes nothing. A patch of other
+  keys keeps it. For some seconds after the save the picker still lists everything.
+- **What the picker offers** (records already saved in the field itself are left out, as always):
+
+  | owner card | offered |
+  |---|---|
+  | the request carries `draftId` (the card sends it) | the records of the source in the DRAFT, saved or not |
+  | no `draftId` | the saved value of the source; a card not saved yet - nothing |
+  | the source is empty | nothing |
+  | no owner record at all | the source's default value; without one - nothing |
+
+- Together with «С фильтром» both must hold.
+- **Both fields must be `BO` fields on the same BO.** The constructor offers as a source every `BO` / `CO` field of the
+  object (`v2/business-objects/load-fields-for-copy` params `{boId, fieldId}`), and the API takes any id, one that does not
+  exist too. A source on another BO, of another type or missing, and a `CO` field on either side = the picker is always empty,
+  without a word.
+- Not enforced on save: a record outside the list, written through the API, is stored.
+- Archive: `restrictValuesFromFieldCode` (`MYBPM-IMPORTS.md` §3 «Reference fields»).
 
 **«Зависимость полей»** — gear → «Поведение» → «Поле зависимого» (`relMainInnerFieldId`, a `BO` field of the
 REFERENCED BO) / «Зависимость от» (`relFieldId`, a `BO` field of THIS BO) / «Внутреннее поле зависимости»
@@ -5006,7 +5204,7 @@ a call that puts them into the body answers 200 and writes nothing:
 | widget | controller | set | read |
 |---|---|---|---|
 | SIGNATURE | `v2/signature` | `save-signature-code {boId, signatureId, code}` (asynchronous, ~2 s), `save-signature-settings` (BODY, below), `save-access-group {boId, signatureId}` + the group as body (asynchronous) | `load-signature-code` / `load-signature-settings` / `load-access-group` |
-| BUTTON | `v2/button` | `save-button-code {boId, buttonId, code}`, `save-button-url {…, url}`, `save-button-field-ids {…, fieldIds}`, `save-access-group {boId, buttonId}` + the group as body | `load-button-code` / `load-button-url` / `load-button-field-ids` (→ an array of field ids) / `load-access-group` |
+| BUTTON | `v2/button` | `save-button-code {boId, buttonId, code}`, `save-button-url {…, url}`, `save-button-field-ids {…, fieldIds}`, `save-button-color {…, color}`, `save-access-group {boId, buttonId}` + the group as body | `load-button-code` / `load-button-url` / `load-button-field-ids` (→ an array of field ids) / `load-button-color` / `load-access-group` |
 | IFRAME | `v2/iframe` | `save-iframe-code {boId, iframeId, code}`, `save-iframe-url {…, url}` | `load-iframe-code` / `load-iframe-url` |
 | CAPTCHA | `v2/captcha` | `save-captcha-code {boId, captchaId, code}` (asynchronous, ~2 s; the code is NOT validated, a Cyrillic one is stored), `save-access-group {boId, captchaId}` + the group as body | `load-captcha-code` / `load-access-group`; on the card `generate` / `validate` (see «The CAPTCHA widget» below) |
 | CURRENT_* (date family) | `v2/current-date` for the code of ALL five; the lock per type: `v2/current-date` / `current-day` / `current-month` / `current-day-and-month` / `current-year` | `save-current-date-code {boId, currentDateId, code}` (asynchronous, ~3 s), `save-access-group {boId, currentDateId \| currentDayId \| currentMonthId \| currentDayAndMonthId \| currentYearId}` + the group as body | `load-current-date-code` / `load-access-group` (see «The CURRENT_* date widgets» below) |
@@ -5399,6 +5597,7 @@ The settings of the BO ITSELF that sit in the constructor header and its gear po
 | description | header centre textarea | the same portion, `description` | `description` |
 | code | gear → «Код бизнес - объекта» → pencil → dialog «Изменение кода бизнес объекта» | `save-business-object-code {businessObjectId, businessObjectCode}` — or the dialog's cycle, below | `code` |
 | «Помечать новые (непросмотренные) записи» | gear → checkbox → «Сохранить» | `save-business-object-settings {businessObjectId, businessObjectCode, isTouchEnabled}`; read `load-bo-is-touch-enabled {boId}` | `isTouchEnabled` |
+| "Журнал исполнения скриптов" | the script editor, on the published version `[C]` | `v2/script-execution-journal/save-settings` P `{boId, enabled}`; read `load-settings` (§5g «The script journal») | `scriptExecutionJournalEnabled` |
 | «Скрыть кнопку добавить» | gear → checkbox → «Сохранить» | `save-bo-hide-add-button-from-registry {boId, hideAddButtonFromRegistry}` | `hideAddButtonFromRegistry` |
 | Карточка / Вкладка | toggle «Карточка ◯ Вкладка» at the right end of the canvas header, writes AT ONCE | `save-boi-view-type {boId, type: "FORM"\|"TAB"}` | `instanceViewType` |
 | record window size | eye icon right of that toggle → the record preview → drag its bottom-right corner, writes AT ONCE; close = a click outside it | `save-business-object-grid-layout-position` BODY `{boId, gridLayoutPosition}` (§5i «Size of the child's record dialog») | `gridLayoutPosition` |
@@ -5421,7 +5620,7 @@ All of them read back in `load-business-object-by-id` at once. Defaults of a new
   `load-bo-is-touch-enabled` and shows the «needCountMenuItem» (unread counter) option only when it is true. The
   counter itself is `[U]` — records you create yourself are never «new» to you.
 - **Archive** `[C]`: all seven keys of the table travel. A
-  re-import WITHOUT `isTouchEnabled` / `hideAddButtonFromRegistry` / `instanceViewType` / `description` RESETS them
+  re-import WITHOUT `isTouchEnabled` / `scriptExecutionJournalEnabled` / `hideAddButtonFromRegistry` / `instanceViewType` / `description` RESETS them
   to `true` / `false` / `FORM` / `null` — always ship every key.
 - **The popover «Сохранить» re-sends the code** through `save-business-object-settings` (the input there is
   read-only), so that endpoint also changes the code.
@@ -6062,6 +6261,215 @@ carries no schedule.
   - the process schedule «каждый рабочий день» / «каждый последний рабочий день месяца» (§5f «The process editor
     in the UI»).
 
+### 5q. Reports ("Аналитика") - a table over the records, with totals and an xlsx `[C]`
+
+A report is a saved table: column A is a field of the MAIN object (one row per its record), every other column a field of
+the same object or of an object its links reach; plus a filter, a sort, totals, rights of its own. It has no charts. Four
+facts decide whether it fits:
+
+- **The data is a snapshot.** A new or changed record is not in the report until it is refreshed (below); the stand renews a
+  snapshot older than an hour by itself `[I]`.
+- **A report goes round the rights of its data.** A user who may not view the BO, or a field of it, still gets every row,
+  column and total. Only the report's own rights act, and a new report is open to EVERY user of the company: view, edit,
+  delete, xlsx. Close it (below) before you put anything sensitive in.
+- Archived and deleted records drop out at the next refresh; TEST records are IN, in rows and totals.
+- **A report can be saved and still be dead**: `apply` says `isError: false`, then every read answers HTTP 500 and the page
+  shows its two links and no table. So after each save read the rows back. The cure is a new draft that removes the cause.
+
+#### Screens
+
+- `/analytic`: "Добавить" ("Отчеты" / "Группа"), the switch "В работе" / "Удаленные", "Поиск", a bar per group (its ⋮:
+  "Добавить отчет", "Переименовать" - the name becomes an input, saved when it loses the focus - "Удалить"), a row per
+  report with four icons: run, refresh, edit, delete.
+- The editor, a page tab `/report?reportDraftId=…&reportActiveTab=GENERAL_INFO|VIEW|FILTERS` with СОХРАНИТЬ / ОТМЕНИТЬ.
+  Every edit goes to the draft at once.
+  - "Общая информация": "Название отчета" *, "Описание" (HTML), "Группа" *, "Изменить код"; on the right "Права доступа:"
+    with the icons view, edit, download, delete and ВСЕМ / ВЫБОРОЧНО for each ("Выберите" opens the subject tree of §3).
+  - "Вид отчета": a card per column - letter, gear (code), eye (shown or not), move, cross (not on A); "Название столбца" *,
+    "Объект" * (fixed on A), "Вложенные объекты" * (only for a linked object: the link field), "Атрибут" *, "Итого",
+    "Подпись итого". With the total "Количество элементов" the caption gets a funnel (a filter of the total) and
+    "Дополнительные итого:" with + appears.
+  - "Фильтры": "Параметры фильтра:" (a funnel with +) and "Сортировка по столбцу:".
+- Run → `/view-page` (the address names no report): "Выгрузить отчет" (the window "Выгрузка отчетов в файл" counts the
+  percent, closes itself, the file downloads), "Изменить параметры отчета" (the personal filter and sort, below), the table
+  and its total row. A click on a column header cycles the personal sort `[I]`.
+
+#### Lists, groups, refresh
+
+`P {…}` = params, `B {…}` = body, `→` = answer; POST unless said otherwise.
+
+| method | P / B | answer and effect |
+|---|---|---|
+| `GET v2/report-group/load-group-list` | `?actual=true\|false` | `[{id, name, nameEng, nameKaz, nameQaz, orderIndex, isGeneral, actual}]`; every company has "Общая группа" (`isGeneral`) |
+| `v2/report-group/create-report-group` | B `{name, nameEng, nameKaz, nameQaz}` | the id, a bare string. An empty or repeated name is accepted. With the `id` of a group it SAVES that group: renames, reorders, revives a deleted one; the object is replaced whole, an omitted key becomes null |
+| `v2/report-group/delete-report-group` | P `{reportGroupId}` | takes a group with reports in it: they vanish from every list |
+| `v2/operative-report/load-report-table` | P `{actual}` | `[{reportGroup, reportList: [{id, name: {RUS, …}, description, orderIndex, canView, canEdit, canDelete}]}]` |
+| `v2/operative-report/refresh-report-by-id` | P `{reportId}` | `1` = done; any other number = refused, that many SECONDS are left (the screen reads it as minutes). Each call leaves a notification under the bell |
+| `v2/operative-report/delete-report` | P `{reportId}` | a mark only: its rows and a draft still open by id |
+| `v2/operative-report/restore-report` | P `{reportId}` | brings it back |
+
+- `actual: false` ("Удаленные") lists only deleted reports of the GENERAL group; one deleted from another group is in no
+  list, so keep its id.
+- A revived group comes back empty. Return each of its reports by `restore-report`: it answers HTTP 500 "No changes on
+  update" and does it all the same - read the list, not the status. A report whose group is gone also returns by a draft
+  with `Set groupId` to a live group.
+
+#### Building a report: draft → commands → apply
+
+| `v2/report-draft/` | P / B | answer and effect |
+|---|---|---|
+| `create` | P `{groupId}` | the whole report `{id: <draftId>, def, groupId, …}`, born with ONE column (`mainColumn: true`, `orderIndex: 1000`) |
+| `update` | P `{originalReportId}` | a draft of a saved report. Every call opens a NEW one; of two drafts of one report the last `apply` wins without a word |
+| `load-report` | P `{draftId}` | the draft; 500 "Report draft with ID … does not exist" after `apply` / `cancel` |
+| `apply-update-cmd` | P `{draftId}` B `{name, forward: {type: "Group", list: […]}, backward: {type: "Group", list: […]}}` | empty body. `list` = `{type: "Set", dotPath, value}` / `{type: "Unset", dotPath}`; `name` is free (`"UPDATE_REPORT_COLUMNS"`), `backward` = the inverse for `undo`, may be empty |
+| `add-new-column` | P `{draftId, objectId: "", orderIndex}` | `{columnId, excelName, …}`; the column is added already |
+| `recalculate-columns` | P `{draftId}` | new letters A, B, C… after an `Unset columns.<id>` |
+| `undo` / `redo` | P `{draftId}` | the group of commands it applied |
+| `apply` | P `{draftId}` | `{originalReportId, isError, reportValidateStatuses, columnValidateResults: [{columnId, isError, statuses}]}` |
+| `cancel` | P `{draftId}` | drops the draft |
+
+`apply` with `isError: true` saved NOTHING and the draft stays; its `columnId` is the id of the column's OBJECT, not of the
+column. Statuses: `REPORT_NAME_IS_NOT_DEFINED`, `COLUMN_OBJECT_ID_IS_NOT_DEFINED`, `BO_DOES_NOT_EXIST_WITH_ID`,
+`TITLE_` / `COLUMN_TYPE_` / `ATTRIBUTE_IS_NOT_DEFINED_ON_REPORT_COLUMN_WITH_ID`, `NESTED_BO_IS_NOT_DEFINED` `[I]`.
+
+Paths, relative to `def` unless marked, one `Set` per leaf:
+
+| path | value |
+|---|---|
+| `name`, `description` | the text; other languages `nameEng`, `nameKaz`, `nameQaz` (the same suffixes on `title`, `totalSignature`) |
+| `groupId` (root) | moves the report to another group |
+| `accessRights` (root) | rights, below |
+| `columns.<id>.title` | the header. No fallback between languages: a user whose language has no title sees an empty header |
+| `columns.<id>.objectId`, `.columnType` | the BO id, `"BO"` (the only type that saves) |
+| `columns.<id>.attribute.fieldId`, `.attribute.columnAttribute.fieldType` / `.fieldLabel`, `.attribute.hasInnerFields` / `.isSingle` | the field; both flags `false` |
+| `columns.<id>.isNestedBo`, `.linkWithParentBo` | for a linked object: `true`, `"<parent boId>__del__<id of the parent's link field>"` |
+| `columns.<id>.showInTable`, `.orderIndex` | shown or not; the order of the columns (1000, 2000…) |
+| `columns.<id>.totalGroupType`, `.totalSignature` | the function of the total and its caption (no caption = the bare number) |
+| `reportFilter.sort` | `{columnId, label, sortType: "ASC"\|"DESC"}`; numbers sort as numbers |
+| `reportFilter.parameters` | the own filter, below |
+
+`reportFilter.grouping` and `showWhileGroupType` are stored and do nothing, neither on the page nor in the xlsx.
+
+**What to choose from:**
+- the main object - `v2/operative-report/load-report-column-objects` `{}` → `{boObjects: [{objectId, objectLabel, …}]}`; for the
+  other columns `v2/report-draft/load-report-column-objects-static` P `{draftId}` (an EMPTY body while the report has one
+  column) → the main object and what its links reach, more than one level deep (`isNestedBo`, `parentBoIds`);
+- the fields - `v2/operative-report/load-bo-attributes` P `{boId}`; link fields are not in it: a linked object's field is a
+  column with `objectId` of the LINKED BO. The link field's id - `load-bo-field-attributes` P `{boId, fieldId}` or the BO itself;
+- the functions of a total - `load-column-group` B `{boId, fieldId, fieldRefIds: []}`: a number has `TOTAL` `UNIQUE_COUNT`
+  `LAST_VALUE` `AVERAGE_VALUE` `MAX_VALUE` `FIRST_VALUE` `MIN_VALUE` `ELEMENT_COUNT`; text, date, checkbox, dropdown -
+  `UNIQUE_COUNT` `LAST_VALUE` `FIRST_VALUE` `ELEMENT_COUNT`.
+
+The smallest second column, a linked client's city: `add-new-column`, then
+
+```json
+{"name":"UPDATE_REPORT_COLUMNS","backward":{"type":"Group","list":[]},"forward":{"type":"Group","list":[
+ {"type":"Set","dotPath":"columns.<columnId>.title","value":"Город"},
+ {"type":"Set","dotPath":"columns.<columnId>.objectId","value":"<client boId>"},
+ {"type":"Set","dotPath":"columns.<columnId>.columnType","value":"BO"},
+ {"type":"Set","dotPath":"columns.<columnId>.isNestedBo","value":true},
+ {"type":"Set","dotPath":"columns.<columnId>.linkWithParentBo","value":"<order boId>__del__<client field id>"},
+ {"type":"Set","dotPath":"columns.<columnId>.attribute.fieldId","value":"<city field id>"},
+ {"type":"Set","dotPath":"columns.<columnId>.attribute.columnAttribute.fieldType","value":"INPUT_TEXT"},
+ {"type":"Set","dotPath":"columns.<columnId>.attribute.columnAttribute.fieldLabel","value":"Город"}]}}
+```
+
+A field deleted from the BO later: the column stays with its old values and `apply` still succeeds; remove the column.
+
+#### Reading the rows
+
+1. `v2/operative-report/is-view-exists` P `{reportId}` is `false` for some 0.5 s after the FIRST `apply`: poll it. After an import of
+   many reports they are built one by one: the last of some fifty answer HTTP 500 for a minute, so read again before you call one dead.
+2. After the `apply` of an EDIT it says `true` all along, while the old rows are served for up to a second, then a moment of
+   HTTP 500, then the new rows: wait 1.5 s and read until two reads agree.
+3. `load-preview-data-static-elements` P `{reportId}` → `{columns: [{columnId, columnLabel, orderIndex}], total: [{columnId, value,
+   numericTotalData}]}`; `load-preview-data-rows` B `{reportId, paging: {limit, offset}}` → `{rows: [{rowId, hasSubRow, data:
+   [{columnId, value, …}]}]}`, `rowId` = the main record. Match cells by `columnId`, not by position.
+- Values are display text: a number `300,5` (comma) but its total `1350.50` (dot), a date `15.11.2026`; **an empty number
+  reads `0`**. A hidden column is absent.
+- One to many (a link with a table of records): the first linked record is in the main row, the rest come from
+  `load-preview-data-sub-rows` P `{rowId}` B `{reportId, paging}` while `hasSubRow` is `true`. Totals count the linked records.
+
+#### Filters: the report's own and the personal one
+
+- **Own** = `Set reportFilter.parameters` in the draft: acts on the rows AND the totals, for everybody.
+- **Personal** ("Изменить параметры отчета") = `/v2/operative-report-filter/upsert` B `{reportId, parameters, sort}`, `load` P
+  `{reportId}`; nulls clear it. It acts for this user only, at once, on the rows and the xlsx; **the total row stays the
+  whole report's**. Both join by AND; the personal sort wins.
+
+`parameters` is a JSON STRING `{"id":"","boId":"<main boId>","brackets":[…]}`, one bracket per condition:
+
+```json
+{"id":"<8 chars>","parentId":"","parentTreeIds":[],"connectionType":"AND","notType":"DEFAULT","nativeFilters":[],"brackets":[],
+ "dynamicFilters":[{"id":"<8 chars>","columnId":"<report column id>","fieldId":"<field id>","label":"Статус","type":"DROPDOWN_SINGLE",
+  "options":[…],"value":"<option id>","numberFrom":0,"numberTo":0,"boiIds":[],"selectedBois":[],"businessFields":[],
+  "fromFields":[],"isCurrentUser":false,"isEmptyValue":false}]}
+```
+
+- `v2/report-draft/load-report-filter-parameter-map` P `{reportId}` (a SAVED report) → `{<columnId>: {fieldId, label, type, options, …}}`:
+  take the condition's keys from it. Without `columnId` a condition is ignored silently.
+- **Write the real main BO id into `boId`.** The screen writes the literal `"boId"`; the filter works, but a structure export
+  (R4a) then leaves out this report and every other report of the same export, without an error.
+- AND / OR = `connectionType` of the EARLIER bracket; `notType: "NOT"` negates. **Never two conditions in one bracket, never a
+  bracket inside a bracket** (the arrow above "И" makes one): in the own filter the report is dead, in the personal one the
+  rows answer 500 or ignore it.
+- Dropdown: `value` = the option id, and the personal filter needs the whole `options` list. Text: a part of the value, case
+  matters. Number: give BOTH ends. Date: `dateFrom` + `dateTo`, inclusive; `dateFrom` alone = that one day, `dateTo` alone = ignored.
+- `isEmptyValue: true` is right for a number only.
+
+#### Totals with a condition
+
+- `columns.<id>.totalFilter` = a string of the same shape over the BO's FIELDS (no `columnId`): the total counts only those records.
+- More totals of a column: `columns.<id>.numericTotalList.<16-character id>` = `{id, label, labelMap: "<caption>", filter: "<the same
+  string>", orderIndex}` → `total[].numericTotalData[].value` "Новые: 7". It is always the NUMBER of matching records, and it
+  shows only when the column has a `totalGroupType`.
+- **Only number, date and checkbox conditions work here. A text, dropdown or link condition kills the report**, on the screen
+  as well, though the picker offers those fields. For "how many are new" make a report with an own filter instead.
+
+#### The xlsx
+
+`v2/operative-report-file/start-report-generation` P `{reportId}` → the task id; `load-report-generation-task-percentage` P `{taskId}` until
+`100`; `load-report-file` P `{taskId}` → the bytes, ONCE (a second call = 500). The file is named after the report: one sheet,
+every cell TEXT, sub rows flattened with the main cells repeated, the total row last. The personal filter and sort act.
+`load-report-file-with-settings` (GET, `?settingsId=`) serves a link made by a script (`MYBPM-IMPORTS.md` §12a), to an administrator
+only: any other user gets 403.
+
+#### Rights
+
+`Set accessRights` = a JSON STRING `{all, useAll: false, create: null, view, edit, delete, export, archive: null}`, each action the object
+of §3 (`accessForAll`, `orgUnitToAdd` = full records of `load-org-unit-record-list`, `orgUnitToDelete`). `v2/report-draft/load-access-rights`
+P `{draftId}` → that string, an empty body until it was set once. Units add up from apply to apply and leave only through
+`orgUnitToDelete`.
+
+| closed | effect for the user |
+|---|---|
+| `view` | the report leaves their list, but its rows and a draft still open by id: hidden, not protected |
+| `edit` | `canEdit: false`, `update` → 403 |
+| `export` | `start-report-generation` → 403 |
+
+#### Codes
+
+A report's and a column's code are made from the name and the title (`Proba_otchet`), a repeated name gets a random tail.
+`report/refresh-code/load-code` P `{reportId}`, `report-column/refresh-code/load-code` P `{reportId, reportColumnId}` read them. A change is the
+cycle of §5j "Changing the code" on the same two controllers: `verify-code` → `analyze-code-usage` → `is-analyze-done` until
+`done: true` (about 10 s) → `apply-new-code` P `{refreshId, newReportCode | newReportColumnCode}`. Applied before `done` it answers the
+same empty body and changes nothing.
+
+#### Reports in a structure archive
+
+The export basket "Аналитика" (R4a) takes groups and single reports: the picker's rows are `type: "GROUP"` or `"REPORT"`. A report
+travels as one `ReportStructDto` line that names everything by code (`MYBPM-IMPORTS.md` §1). On import:
+
+- a report is matched by `reportCode`, a group by its name; an existing report keeps its id and is REPLACED whole: columns,
+  sort and filter the line lacks are gone, its rights are not: a line without a lock leaves a closed report closed `[C]`;
+- **every column gets a new id, so for a user with a personal filter or sort on this report the rows answer HTTP 500**, while
+  everyone else sees them. The cure is that user's own `upsert` B `{reportId, parameters: null, sort: null}`; on the screen the
+  funnel with a red cross in "Изменить параметры отчета" `[I]`;
+- the analysis reports only an object that is nowhere (`REPORT_BO_UNSATISFIED_DEPENDENCY`) and a missing group
+  (`REPORT_GROUP_NOT_FOUND`); such a report is left out and the apply still answers `APPLIED`. Every other defect of a line passes
+  silently, so look for each report in `load-report-table` and read its rows;
+- a rollback deletes the reports it created and brings back the former version of the others.
+
 ## 6. Records: Excel import and export
 
 Records (instances) are imported as **Excel files into a BO registry** (the registry's ⋮ at the bottom right →
@@ -6168,8 +6576,8 @@ The value DTO (the client's class `M`, built by `M.of(draftId, boId, boiId, isDe
   (`MYBPM-IMPORTS.md` §19.6).
 - `addValueId(fieldId, valueId)` is the client's reference/dropdown variant: `value:""` plus `valueId`.
   **It does NOT store a `DROPDOWN_SINGLE`**: the call answers `[]` and the record's dropdown stays empty
-  `[C]`. Set a dropdown through the form cycle instead (§6b `save-field-value` with the bare option id as
-  `value`) `[C]`; whether `save-boi-value` takes the bare option id in `value` is `[U]`.
+  `[C]`. Send the bare option id in `value` instead (`saveType: null`): it is stored `[C]`; the form cycle
+  takes the same value (§6b `save-field-value`) `[C]`.
 - Related in the same controller, all in the PARAMS half `[C]`: `copy-bo-instance {boId, boiId}` → the bare id of
   a copy that is STORED at once (same state and values, the same file ids), `delete-bo-instance` and
   `archive-bo-instance` `{businessObjectId, boInstanceIds:[…]}` → `true`, `restore-bo-instance {businessObjectId,
@@ -7131,7 +7539,7 @@ The stand's own behaviour under automation `[C]`:
     and restores neither the phone nor a radio's dictionary. Drop `printForms` from such an archive, then
     check phone and forms by hand. §5 «Rollback trap», §5i, `MYBPM-IMPORTS.md` §0.13.
 72. **A rolled-back or deleted BO revives on the next import with the same `oldId`** `[C]` — with every old
-    field (old positions, overlapping the new form), the diff silent about them; a revived reference to a
+    field (old positions, overlapping the new form) and its old rights, the diff silent about them; a revived reference to a
     rolled-back dictionary answers «данный бизнес-объект не существует» on its options. A new attempt gets new
     ids (a new build salt, `MYBPM-IMPORTS.md` 0.7). §5 «A deleted BO comes back».
 73. **`EsDataTooLargeException` on a save or an import step is transient** `[C]` — a transient memory limit
@@ -7278,6 +7686,12 @@ The stand's own behaviour under automation `[C]`:
     A field code save opens no window. After 5.4–5.75 s each goes through. So wait
     7 s after a portion save or a BO code save before the next structure write to that BO, and read back what a save was meant to
     change. The MCP tools wait the window out themselves, before each structure write and before they return.
+109. **An import opens closed tabs, system fields and menu items to everyone** `[C]` — every tab and system field of a BO line whose
+    rule the archive lacks (a system field: even with the rule in the archive), every menu item whose line has no
+    `chosenAccessRight: true` (`MYBPM-IMPORTS.md` §8, §5e). The analysis shows nothing and a rollback does not give it all back: read these rules before the import, set the
+    lost ones again after it (R5 step 6, R6 step 4).
+110. **The rollback of an import can DELETE living users and groups** `[C]` — the `entityKind:"BOI"` rows of `deleteItems` in the
+    preview (§5 «Rollback exists»). Read the preview before every rollback.
 
 ## 12. Open questions
 
@@ -7296,10 +7710,9 @@ The record-format questions moved with the format itself — `MYBPM-IMPORTS.md` 
 - §5o: whether the other 13 settings
   kinds (physical removal, messengers, offline …) round-trip through `CompanySettingsStructDto` like
   `SCRIPT_SETTINGS`, and whether they too REPLACE the stand's list; what caused the one-minute 502 after a TEST call.
-- Processes: does a `SCHEDULED` run way ever fire (`startTime` a few minutes ahead, poll for a new process
-  record); a process local method called from a Script figure, and whether publishing or copying a version
-  carries it; what `go` does on a DEV record standing in a Form; a Form timer (`createTimer` 1 min, watch
-  `load-process-steps`).
+- Processes: what makes a `SCHEDULED` run way fire (a daily one of a published version does not); a process local method called from a Script figure, and whether publishing or copying a version
+  carries it; what `go` does on a DEV record standing in a Form; what a due Form timer does (`createTimer`
+  1 min: the Form stands on, the bell of the record's author stays empty).
 - Renaming a method (the hat's name input = `Set blocks.<hat>.methodName`): do its callers keep translating?
   Call it from a hook, rename it, `translate-script` the hook. Does a global method's body reach «эта инстанция»
   (`__gsm_self__`), and how is it written in the def?
@@ -7307,12 +7720,10 @@ The record-format questions moved with the format itself — `MYBPM-IMPORTS.md` 
   `totalHits`); whether a «Пользователи» record created by the §6a draft cycle or by an xlsx sends the invitation (a probe
   user only with the user's OK and an address they own — it mails a real person); switching tenant as a multi-company user (look for a company-selector call).
 - Records: the empty value of `save-boi-value` for non-date types (`""`, `null`, `[]` on a probe record,
-  `load-boi-values`); whether `save-boi-value` stores a bare option id (one call + read-back); a rollback of an
+  `load-boi-values`); a rollback of an
   applied records import (look for `bo-transfer/*rollback*`); deleting a dictionary row still used by records'
   dropdowns (re-read a record); whether mass change (§6c) and `copy-bo-instance` run the BO's scripts (a field
   script that counts, then each action once) and whether a duplicate copies the participants.
 
-- Whether a `CHECKLIST`'s items can be carried by an archive at all (an undocumented key?) or whether the
-  exporter simply omits them — see trap 42.
 - SIGNATURE: what clears `signFieldUnsupported` for MASS signing — nothing on the stand does (§5i), a
   vendor question — and what a real signing (OTP code / EDS through NCALayer) writes into the record.

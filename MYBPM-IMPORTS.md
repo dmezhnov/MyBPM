@@ -35,7 +35,7 @@ gets the names wrong: the importer then rejects the file or silently drops what 
    - [ ] ids: what the given archive (or your own earlier archive of this chat) already holds keeps its ids and
      codes; everything new is hashed from a seed per object kind + this build's salt, distinct across the file — **0.7**;
    - [ ] the layout (tabs over 12 fields, `y` chain, window size) — **0.8a**;
-   - [ ] the hard rules and the self-check, then the zip and the report — **0.9, 0.10, 0.11**.
+   - [ ] the hard rules and the self-check, then the zip and the report — **0.9, 0.10, 0.10a, 0.11**.
 5. **The defects a build most often ships while the text says otherwise** — check each one in your file:
    - a `BO` `SINGLE` is **3 rows** and may share a row — never 6 rows, never alone at full width (0.5a, 0.8);
    - short fields go 2–3 per row by meaning; a short field left alone is **`x 0, cols 8`**, never cols 15, and at most 2 such per form — every field alone at cols 8 is still «one per row»; a build script takes the rows as lists of field codes, never one field per row (0.8);
@@ -54,7 +54,7 @@ gets the names wrong: the importer then rejects the file or silently drops what 
      into a row marked «сделано», never only in a paragraph of limitations (0.2b step 6);
    - **run the form lint of 0.10 (a plain JavaScript function; no JavaScript engine → port it to your
      language) and paste its output** — a reply without that output is unfinished; the report names the build salt and the list of checks
-     run (0.10 «The report»). **A file the lint still flags is not handed over** — fix and rerun until only
+     run (0.10a «The report»). **A file the lint still flags is not handed over** — fix and rerun until only
      answered `REMINDER` lines are left; «архив сформирован, но требует исправления», «не рекомендую считать
      завершённой» is no reply. Cannot fix a line → no file: name the line and what blocks it.
 
@@ -229,7 +229,7 @@ Rules, all `[C]`:
    optionally inside a menu group, optionally with extra views such as a kanban), append the menu lines
    of 0.5d AFTER the BO lines — optional, and never added unasked for single objects; for a whole system
    built from a spec the menu counts as asked (0.2b step 4).
-8. **Check against 0.9 and 0.10**, then zip as in 0.1 and hand it over as in 0.11.
+8. **Check against 0.9, 0.10 and 0.10a**, then zip as in 0.1 and hand it over as in 0.11.
 
 A `CompanyMetadataStructDto` line is **not** needed — omit it. A reference to the built-in `Person` is
 resolved by its code, not by an id (§6 «Person reference»).
@@ -266,7 +266,7 @@ stand id either — it is resolved by `boInfo.code` (§6 «Person reference»), 
 | The **BO group**: the `code`, `name` and `orderIndex` of an existing group (its `BoGroupStructDto` line in an export of any BO of that group, 0.2 step 0), or «a new group» + its name | the importer matches groups BY `code`; a line without `code` **renames an existing group**, and a matched line overwrites the group's `name` and `orderIndex` with its own (§0.3, §8) — the customer's group list is destroyed | ask which group; for an existing one copy its `code`, `name` and `orderIndex` verbatim from the export (a group whose `code` is `null` — no `code` in its export line — cannot be targeted until it is given one; without that, build a new group and say why — `save-business-object-group` with a new `code`, §8 «After the import — the stand-side calls»; that is a stand write and one-way, a code never goes back to `null`, so ask before doing it); for a new one mint a new `code` and say that a group will be CREATED |
 | The **BO codes already on the stand** — the `code` of every `BoStructDto` line of an export of all the company's BOs (0.2 step 0) | import MERGES by code: a colliding code edits an EXISTING BO instead of creating a new one, and the report still says success | append a short random suffix to the code (`Demo_bo_p7q2`) so a collision is improbable, and say you did |
 | For a `BO` / `CO` field to a BO that EXISTS on the stand — the target's **`oldRefBoId` + code + name** (not for `Person`: it resolves by code, §6 «Person reference»); for a `DROPDOWN_SINGLE` fed `FROM_BO` — the **dictionary CODE** (a `RADIO_BUTTON_GROUP` cannot take a dictionary at all) | ids and codes live on the stand; a wrong id is a dangling reference, and the analysis only warns («В Составном объекте не достаёт БО») — the warning does **not** block ПРИМЕНИТЬ | do NOT emit the field with an invented id. Either drop it, or degrade it — a dropdown to a local list (`optionSource: "FROM_FIELD"`), a reference to `INPUT_TEXT` — and list every field you dropped or degraded |
-| To CHANGE a BO that already exists (add a field, rename, re-lay the form) — a **fresh export of that BO** (its `BoStructDto` line as the stand wrote it), or your own last archive of THIS conversation if the BO was imported from it and not changed on the stand since (0.7 case 2) | the importer matches the BO by `oldId` and its fields by `newId` (0.7); a BO line rebuilt from the template of 0.4 RESETS every header setting the template carries (`isTouchEnabled`, `description`, `instanceViewType`, views, `orderIndex` — the BO moves in the sidebar) and lays the new field over the existing ones, and the report still says success | build NOTHING: no archive. Say that a change to an existing BO is made on its export — take the line, ADD the new field entry (new `newId`, `y` = below the last field, next `tableColOrderIndex`), keep every other key and value as exported — and ask for the export — unless your own last archive of this conversation is that BO (0.7 case 2): then edit it the same way. **Deleting a field, a tab or an option is impossible by import** (§8: an import never deletes) — say so and name the route: the constructor, or `deletedFieldIds` of `save-business-object-portion` (`MYBPM-UI-API.md` R1) |
+| To CHANGE a BO that already exists (add a field, rename, re-lay the form) — a **fresh export of that BO** with «Права доступа» (its `BoStructDto` line as the stand wrote it, its rights line and the unit lines: without them the apply opens its closed tabs to everyone, 0.9 rule 10), or your own last archive of THIS conversation if the BO was imported from it and not changed on the stand since (0.7 case 2) | the importer matches the BO by `oldId` and its fields by `newId` (0.7); a BO line rebuilt from the template of 0.4 RESETS every header setting the template carries (`isTouchEnabled`, `description`, `instanceViewType`, views, `orderIndex` — the BO moves in the sidebar) and lays the new field over the existing ones, and the report still says success | build NOTHING: no archive. Say that a change to an existing BO is made on its export — take the line, ADD the new field entry (new `newId`, `y` = below the last field, next `tableColOrderIndex`), keep every other key and value as exported — and ask for the export — unless your own last archive of this conversation is that BO (0.7 case 2): then edit it the same way. **An archive cannot ask to delete a field, a tab or an option** — say so and name the route (0.2d) |
 
 
 
@@ -321,7 +321,8 @@ job is then the whole spec, not «the BOs the spec names». Do these steps in th
    | a business process in the archive | a path someone RUNS step by step, with forms and branches (approval) | 0.18, §5c |
    | an xlsx after the import | initial records of working BOs (clients, cars, stock) | Part III, 0.2d |
    | stand-only | rights by role, users and groups | 0.2d |
-   | not expressible | reports and dashboards, SMS / telephony, anything 0.2d lists | 0.2d |
+   | a report line | a table over records with a filter, a sort, totals and an xlsx | §1 "Reports" |
+   | not expressible | dashboards and charts, SMS / telephony, anything 0.2d lists | 0.2d |
 
 2. **Model the objects by 0.2c** — every link between two objects of the spec becomes a `BO` field (0.5a),
    never a text field; every list of values becomes a dictionary (0.5b) or a local list (0.5).
@@ -346,7 +347,7 @@ job is then the whole spec, not «the BOs the spec names». Do these steps in th
    computed field type» are NOT reasons. Nothing in this document is verified offline — the user runs the
    import analysis and it reports what is wrong; scope is what the spec says; a computed field is a plain
    field plus a hook (0.2c step 7).
-6. **Run 0.10 and report by 0.10 «The report»** — the coverage table again, each row now marked built /
+6. **Run 0.10 and report by 0.10a «The report»** — the coverage table again, each row now marked built /
    not built + the reason / to do after the import — **printed as the table, at the end of the reply**; a prose
    «Что включено» / «Ограничения» instead is no report. A row is built only when all it names is in the file;
    a part that is not is split off into a row of its own, not built + its reason — every limitation the reply
@@ -428,15 +429,15 @@ your own.
 
 | Spec item | Why the archive cannot carry it | What to do instead |
 |---|---|---|
-| Rights by role («мастер видит только свои заказы») | an `AccessStructDto` names a group or department by `G-<id>` / `D-<id>` of the TARGET stand, and it REPLACES the rights set there (0.9 rule 10); rights by author, participants or a Person field need no ids and DO travel | ask for the group / department ids (0.2a); without them list those rights in the report as a stand-side step (`MYBPM-UI-API.md` R5) |
+| Rights by role («мастер видит только свои заказы») | an `AccessStructDto` names a group, a department or a user by `G-<id>` / `D-<id>` / `P-<id>` of the TARGET stand, each with its unit line, and it REPLACES the rights set there (0.9 rule 10); rights by author, participants or a Person field need no ids and DO travel | ask for the group / department ids (0.2a); without them list those rights in the report as a stand-side step (`MYBPM-UI-API.md` R5) |
 | Initial records of working BOs (clients, cars, stock) | records are an xlsx (0.9 rule 11); only a dictionary's values travel as row lines (0.5b) | put them into the report as a table and load them by Part III after the import |
-| Reports, dashboards, analytics | operative reports have their own export basket (`menuItemType` `REPORT`, §5e); none was shipped in an archive `[U]` | not built — say so; a registry with its columns, grouping (§2 «BO views») or a kanban covers a simple list report |
+| Dashboards, charts, a pivot | a report is a table with a filter, a sort and totals, without charts or grouping | a table report IS built: `ReportStructDto` (§1 "Reports"); a panel of lists (§5a) or a kanban for the rest, and say what is missing |
 | SMS, telephony, calls, a messenger bot | external services configured on the stand, not structure | not built — say so. Only the link FIELD of a record to Telegram / WhatsApp travels (`messengerFieldCode`, `whatsAppFieldCode`, §2 «BO card tabs») |
 | E-mail / push notifications from a script | the script palette has the actions (§12a «Built-in objects», `alert`); their delivery was never checked `[U]` | build them only if asked and say they are `[U]` |
 | A time-driven automation («напомнить через 3 дня») | a `SCHEDULED` process start has never been seen to fire `[U]` (§5c) | not built — say so; a hook on save or a manually started process is the working route |
 | A guard: forbid a save or a status change until a condition («без согласования нельзя начать работы») | no hook that refuses a save or rolls a status back is known `[U]` (§5d) | a path someone RUNS step by step → a business process with an approval branch (0.18); a value that must be there → «Обязательное» (`isRequired`, 0.5); otherwise not built — say so |
-| Users, departments, groups, companies | they are RECORDS of the built-in BOs `Person` / `Department` / `PersonGroup` / `Company` (reserved codes, 0.2a; `Company` only for the `root` login), not structure; an archive carries an org unit only as an `ExportStructInstanceDto` next to the rights or settings that name it; it never CREATES a unit — an unknown one must be mapped onto an existing unit before the apply, and the unit is left as it is unless its record line is set to «Обновить поля» (§8) `[C]` | records: an xlsx of records (Part III; group membership from the group side) or the stand by hand; a new user e-mails an invitation (§3) |
-| Deleting a field, a tab or an option | an import never deletes (§8) | the constructor or the API (`MYBPM-UI-API.md` R1): an option or a progress step goes only through `deletedFieldOptionIds` / `deletedFieldProgressStepIds` and the records keep its id `[C]`; a tab's fields go into `deletedFieldIds` with it or stay orphaned — off the form, values still stored `[C]` (`MYBPM-UI-API.md` §5b) |
+| Users, departments, groups, companies | they are RECORDS of the built-in BOs `Person` / `Department` / `PersonGroup` / `Company` (reserved codes, 0.2a; `Company` only for the `root` login), not structure; an archive carries an org unit only as an `ExportStructInstanceDto` next to the rights or settings that name it: with the source `ACCESS_RIGHTS` it never creates a unit (an unknown one must be mapped onto an existing unit before the apply) and leaves the unit as it is unless its line is set to «Обновить поля»; without that source it does create one, and **the rollback then deletes the user or group, also one that had lived there before** — never write such a line (§8) `[C]` | records: an xlsx of records (Part III; group membership from the group side) or the stand by hand; a new user e-mails an invitation (§3) |
+| Deleting a field, a tab or an option | an archive cannot ask for it (§8) | a field: the import screen, before the apply - "Удалить" beside a field the archive lacks (§8) `[C]`; or the constructor or the API (`MYBPM-UI-API.md` R1): an option or a progress step goes only through `deletedFieldOptionIds` / `deletedFieldProgressStepIds` and the records keep its id `[C]`; a tab's fields go into `deletedFieldIds` with it or stay orphaned — off the form, values still stored `[C]` (`MYBPM-UI-API.md` §5b) |
 
 ### 0.3 Line 1 — the BO group (copy verbatim, change `name`, `code`, `orderIndex` and the two ids)
 
@@ -550,14 +551,19 @@ document names exists** — the importer knows nothing else:
    report says success and the setting is not there — or breaks the analysis (§8). Never answer
    «настроено» for a setting whose key you did not find.
 3. The form lint (0.10) checks every key of the file against this document and prints each one it never
-   names as invented, and each named key outside its place of 0.4b as misplaced.
+   names as invented, and each named key outside its place of 0.4b as misplaced. Given the source export
+   (its fourth argument), it takes a key the export carries at that same place as it is.
 
 Keys a stand export carries that no section here describes — copy them from an export as they are, never
 write them yourself: `accessGroupStruct`, `accessRightsInstanceSource`, `accessSetType`,
 `scriptInstanceSource`, `settingsInstanceSource`, `settingsKind`, `defaultValueEng`, `defaultValueKaz`,
 `defaultValueQaz`, `inSlotsCount`, `outSlotsCount`, `labelDeltaX`, `labelDeltaY`, `needDisableTabs`,
 `showAsStepper`, `columns`, `businessObjectCode`, `labelEng`, `labelKaz`, `labelQaz` (an option's label in that language),
-`boCodeToId`, `fieldCodeToId` (in a script's `valueTypeStruct`, copies of its `boCode` / `fieldCode`).
+`boCodeToId`, `fieldCodeToId` (in a script's `valueTypeStruct`, copies of its `boCode` / `fieldCode`),
+`tabGroupName`, `tabName` (in `tabCodePath`, the names beside its two codes), and in a report line (§1 "Reports") `nameEng`,
+`nameKaz`, `nameQaz`, `titleEng`, `titleKaz`, `titleQaz`, `totalSignatureEng`, `totalSignatureKaz`, `totalSignatureQaz`,
+`descriptionEng`, `descriptionKaz`, `descriptionQaz`, `hasInnerFields`, `isCoAttribute`, `boFields`, `refBoCode`, `labelMap`,
+`labelMapEng`, `labelMapKaz`, `labelMapQaz`, `filter` (of a `numericTotalList` entry), `bundle`, `nesting`, `columnTitle`.
 
 ### 0.4b Where each key sits
 
@@ -565,94 +571,160 @@ A key is legal only in its own place: `sortFieldCode` belongs to the BO line, in
 `boPages` the importer drops it without a word. Each line below is `<DtoClass> <place>: <keys>` — the
 class is the `@class` of the archive line, the place is the nearest key above the key, `(top)` is the
 line itself, and a member of a map (fields by code, options by id, figures, arrows …) is `<map>.*`; the
-keys of a map are data, not keys. Places with the same keys share a line, `|` between them. Write a key
+keys of a map are data, not keys. Places with the same keys share a line, `|` between them.
+**The mark after a key is the kind of its value**, it is not part of the key: none = a text, `?` true / false, `#` a whole number, `~` a number,
+`{}` an object or a map, `[]` a list, `=NAME` one of the values of the line `=NAME …` at the end of the list; `{#}`, `[NAME]` = a map or a list whose
+members are of that kind; a `*_CLASS` line lists the last word of an `@class`. A value of another kind loses the whole archive line without a word (§8 "One value of the wrong kind"), the lint names it (0.10c). Write a key
 only where its line puts it; a key this list has elsewhere is a misplaced key, and the form lint (0.10)
 prints it with the places where it sits.
 
 ```text
-AccessStructDto (top): @class boAccessStruct boCategory boCode boName fieldAccessStructMap
-AccessStructDto accessGroupStruct|boAccessStruct|tabAccessStructMap.*: add all archive create delete denyAll duplicate edit export view
-AccessStructDto add|all|archive|create|delete|duplicate|edit|export|view: authorsField denyAll fromFields orgUnitIds participants
-AccessStructDto authorsField|fromFields.*: author childDepartment content department employees fieldCodes head parentDepartment
-AccessStructDto fieldAccessStructMap.*: accessGroupStruct tabAccessStructMap
-BoGroupStructDto (top): @class code kind name newId oldId orderIndex
-BoProcessVersionsStructDto (top): @class oldId processVersions workProcess
-BoProcessVersionsStructDto arrows.*: finishFigureId finishSlotName labelDeltaX labelDeltaY name startFigureId startSlotName
-BoProcessVersionsStructDto figureStructs.*: @class archetype fieldCode inSlotsCount outSlotsCount x y
-BoProcessVersionsStructDto processVersions.*|workProcess: arrows figureStructs methodScriptIds runWayMap scriptsDefIds
-BoProcessVersionsStructDto refBoInfo: boCategory code name
-BoProcessVersionsStructDto runWayMap.*: changeVariantSet fieldCodes fieldValues orderIndex processFieldCode refBoInfo runWay useFieldValues
-BoScriptVersionsStructDto (top): @class ownerBoInfo testScripts workScripts
-BoScriptVersionsStructDto ownerBoInfo: boCategory code name
-BoScriptVersionsStructDto testScripts|workScripts: afterSaveScriptId fieldScripts methodScriptIds onCloseScriptId onInstanceCreationId onOpenFormScriptId scriptDefIds
-BoStructDto (top): @class actual boGroupOldId boTabs bos buttons calendarCardTemplates captcha category chosenAccessRight code currentDates currentUser description dictionaryFields dynamicFields gridLayoutPosition hideAddButtonFromRegistry iframes instanceViewType isCalendarEnabled isCodeReadonly isGroupingEnabled isMapEnabled isTouchEnabled kanbanCardTemplates kind messengerFieldCode name nativeFields oldId orderIndex printForms recordName signatures sortFieldCode sortFieldOrder staticValue timelineTemplates whatsAppFieldCode
-BoStructDto boInfo|dictionaryBoInfo: boCategory code name
-BoStructDto boRefStruct: boInfo fieldRefs linkedFieldCode relMainInnerFieldCode
-BoStructDto bracketFilter: boCode brackets fieldCode
-BoStructDto brackets.*: connectionType dynamicFilters nativeFilters notType order parentTreeIds
-BoStructDto buttons.*: code fieldCodes gridPosition label newId tabCode type url
-BoStructDto captcha.*: code gridPosition label newId tabCode type
-BoStructDto columns.*: archetype order
-BoStructDto currentDates.*: code gridPosition label newId tabCode type widgetType
-BoStructDto currentUser.*: code fieldRefs gridPosition label newId tabCode type viewType
-BoStructDto dynamicFields.*: archetype boFieldCodes boRefStruct bracketFilter chosenAccessRight code copyFromFieldCode dateOnlyFuture dateOnlyPast defaultValue defaultValueEng defaultValueKaz defaultValueMap defaultValueQaz fieldOptionsStruct fieldTabs gantTableLocations gridPosition groupingInfo hideLabel inMigrationTimezoneMinutes isAppendable isClickable isCodeReadonly isHeightDynamic isHistoryTracking isKindAddForSelect isProgressBarSticky isReadonly isRequired isRequiredAll isSelectOnly isSeparated isSystem isUnique kind label linkedCoSettings maxLength needAddToParticipants needChangeParentBoByLinkedBo needFreezeWhenScroll needLoadFromInTables needMarkNew needShowToCalendar needTrackStatus needUploadToOutTable newId oldRefBoId params progressSteps questionnaireIsMultiple questionnaires removeType staticValue tabCodePath tableColOrderIndex tableColToShow tableWidth textCase titleOrderIndex titleToShow trackedFieldCode type unacceptableValue useAsKeyInMigration viewType
-BoStructDto dynamicFilters.*: boiIds businessObjectCode fieldCode fromFieldCodes isCurrentUser isEmptyValue numberFrom numberTo type value
-BoStructDto fieldCodes.*: archetype boRefCode fieldCode fieldCodes ownerFieldArchetype
-BoStructDto fieldOption: code color hiddenInKanban label labelEng labelKaz labelQaz orderIndex
-BoStructDto fieldOptionsStruct: dictionaryBoInfo dictionaryOptionSetting optionSource options
-BoStructDto fieldRefs.*: gridPosition orderIndex tableWidth toShow
-BoStructDto fieldTabs.*: chosenAccessRight code isDefault isRight label newId orderIndex
-BoStructDto gantTableLocations.*: colOrderIndex colToShow
-BoStructDto gridLayoutPosition: h id w x y
-BoStructDto gridPosition: cols rows x y
-BoStructDto iframes.*: code gridPosition label newId tabCode type url
-BoStructDto kanbanCardTemplates.*: kanbanFields
-BoStructDto kanbanFields.*: archetype cardOrderIndex locationType
+AccessStructDto (top): @class boAccessStruct{} boCategory=CATEGORY boCode boName fieldAccessStructMap{}
+AccessStructDto accessGroupStruct|boAccessStruct|tabAccessStructMap.*: add{} all{} archive{} create{} delete{} denyAll? duplicate{} edit{} export{} view{}
+AccessStructDto add|all|archive|create|delete|duplicate|edit|export|view: authorsField{} denyAll? fromFields{} orgUnitIds[] participants?
+AccessStructDto authorsField|fromFields.*: author? childDepartment? content? department? employees? fieldCodes[] head? parentDepartment?
+AccessStructDto fieldAccessStructMap.*: accessGroupStruct{} tabAccessStructMap{}
+BoGroupStructDto (top): @class code kind=GROUP_KIND name newId oldId orderIndex~
+BoProcessVersionsStructDto (top): @class oldId processVersions{} workProcess{}
+BoProcessVersionsStructDto arrows.*: finishFigureId finishSlotName labelDeltaX~ labelDeltaY~ name startFigureId startSlotName
+BoProcessVersionsStructDto createTimer|openFormTimer|touchDraftTimer: timeInMinute~ unitType=TIMER_UNIT_TYPE useTimer? workingTime?
+BoProcessVersionsStructDto figureStructs.*: @class=FIGURE_CLASS archetype=FIELD_ARCHETYPE createTimer{} fieldCode inSlotsCount# openFormTimer{} outSlotsCount# touchDraftTimer{} x~ y~
+BoProcessVersionsStructDto processVersions.*|workProcess: arrows{} figureStructs{} methodScriptIds[] runWayMap{} scriptsDefIds[]
+BoProcessVersionsStructDto refBoInfo: boCategory=CATEGORY code name
+BoProcessVersionsStructDto runWayMap.*: changeVariantSet{#} fieldCodes[] fieldValues{} orderIndex# processFieldCode refBoInfo{} runWay=PROCESS_RUN_WAY schedule{} useFieldValues[]
+BoProcessVersionsStructDto schedule: dayOfMonth# daysOfWeek{#} endRepeatTime interval# repeatCount# repeatType=REPEAT_PROCESS_TYPE repeatUntilType=REPEAT_UNTIL_PROCESS_TYPE specialEndRepeatTimeFormat specialStartRepeatTimeFormat specialStartTimeFormat startRepeatTime startTime
+BoScriptVersionsStructDto (top): @class ownerBoInfo{} testScripts{} workScripts{}
+BoScriptVersionsStructDto ownerBoInfo: boCategory=CATEGORY code name
+BoScriptVersionsStructDto testScripts|workScripts: afterSaveScriptId fieldScripts{} includedFieldScriptCodes[] includedKinds[SCRIPT_EXPORT_KIND] methodScriptIds[] onCloseScriptId onInstanceCreationId onOpenFormScriptId partial? scriptDefIds[]
+BoStructDto (top): @class actual? boGroupOldId boTabs{#} bos[] buttons{} calendarCardTemplates{} captcha{} category=CATEGORY chosenAccessRight? code currentDates{} currentUser{} description dictionaryFields[DICTIONARY_FIELDS] dynamicFields{} gridLayoutPosition{} hideAddButtonFromRegistry? iframes{} includedStructureCodes[] instanceViewType=VIEW_TYPE isCalendarEnabled? isCodeReadonly? isGroupingEnabled? isMapEnabled? isTouchEnabled? kanbanCardTemplates{} kind=KIND messengerFieldCode name{} nativeFields{} oldId orderIndex~ printForms[] recordName{} scriptExecutionJournalEnabled? signatures{} sortFieldCode sortFieldOrder=ORDER_STATE staticValue{} timelineTemplates{} whatsAppFieldCode
+BoStructDto boInfo|dictionaryBoInfo: boCategory=CATEGORY code name
+BoStructDto boRefStruct: boInfo{} fieldRefs{} linkedFieldCode relMainInnerFieldCode
+BoStructDto bracketFilter: boCode brackets{} fieldCode
+BoStructDto brackets.*: connectionType=BRACKET_CONNECTION_TYPE dynamicFilters{} nativeFilters{} notType=BRACKET_NOT_TYPE order# parentId parentTreeIds{#}
+BoStructDto buttons.*: code color fieldCodes{FIELD_ARCHETYPE} gridPosition{} label{} newId tabCode{} type=WIDGET_TYPE url
+BoStructDto captcha.*: code gridPosition{} label{} newId tabCode{} type=WIDGET_TYPE
+BoStructDto columns.*: archetype=FIELD_ARCHETYPE order#
+BoStructDto currentDates.*: code gridPosition{} label{} newId tabCode{} type=WIDGET_TYPE widgetType=WIDGET_TYPE
+BoStructDto currentUser.*: code fieldRefs{} gridPosition{} label{} newId tabCode{} type=WIDGET_TYPE viewType=FIELD_VIEW_TYPE
+BoStructDto dynamicFields.*: archetype=FIELD_ARCHETYPE boFieldCodes[] boRefStruct{} bracketFilter{} chosenAccessRight? code copyFromFieldCode dateOnlyFuture? dateOnlyPast? defaultValue defaultValueEng defaultValueKaz defaultValueMap{} defaultValueQaz fieldOptionsStruct{} fieldTabs{} gantTableLocations{} gridPosition{} groupingInfo{} hideLabel? inMigrationTimezoneMinutes~ isAppendable? isClickable? isCodeReadonly? isHeightDynamic? isHistoryTracking? isKindAddForSelect? isProgressBarSticky? isReadonly? isRequired? isRequiredAll? isSelectOnly? isSeparated? isSystem? isUnique? kind=BUSINESS_FIELD_KIND label{} linkedCoSettings{} maxLength# needAddToParticipants? needChangeParentBoByLinkedBo? needFreezeWhenScroll? needLoadFromInTables? needMarkNew? needShowToCalendar? needTrackStatus? needUploadToOutTable? newId oldRefBoId params{} progressSteps{} questionnaireIsMultiple? questionnaires{} readFromRegistry? removeType=FIELD_REMOVE_TYPE restrictValuesFromFieldCode staticValue{} tabCodePath{} tableColOrderIndex# tableColToShow? tableWidth# textCase=TEXT_FIELD_CASE titleOrderIndex# titleToShow? trackedFieldCode type=FIELD_TYPE unacceptableValue? useAsKeyInMigration? viewType=FIELD_VIEW_TYPE
+BoStructDto dynamicFilters.*: boiIds{#} businessObjectCode dateFrom dateTo fieldCode fromFieldCodes{#} isCurrentUser? isEmptyValue? numberFrom~ numberTo~ type=FIELD_TYPE value
+BoStructDto fieldCodes.*: archetype=FIELD_ARCHETYPE boRefCode fieldCode fieldCodes[] ownerFieldArchetype=FIELD_ARCHETYPE
+BoStructDto fieldOption: code color hiddenInKanban? label labelEng labelKaz labelQaz orderIndex~
+BoStructDto fieldOptionsStruct: dictionaryBoInfo{} dictionaryOptionSetting{} optionSource=OPTION_SOURCE options{}
+BoStructDto fieldRefs.*: gridPosition{} orderIndex# tableWidth# toShow?
+BoStructDto fieldTabs.*: chosenAccessRight? code isDefault? isRight? label{} newId orderIndex#
+BoStructDto gantTableLocations.*: colOrderIndex# colToShow?
+BoStructDto gridLayoutPosition: h~ id w~ x~ y~
+BoStructDto gridPosition: cols~ rows~ x~ y~
+BoStructDto iframes.*: code gridPosition{} label{} newId tabCode{} type=WIDGET_TYPE url
+BoStructDto kanbanCardTemplates.*: kanbanFields{}
+BoStructDto kanbanFields.*: archetype=FIELD_ARCHETYPE cardOrderIndex# locationType=KANBAN_CARD_LOCATION_TYPE
 BoStructDto label|name|recordName|staticValue: eng kaz qaz rus
-BoStructDto massFieldCodes.*: fieldCodes ownerFieldArchetype
-BoStructDto nativeFields.*: archetype boFieldCodes boRefStruct chosenAccessRight fieldTabs gantTableLocations gridPosition groupingInfo hideLabel isCodeReadonly isSystem label linkedCoSettings nativeFieldId needChangeParentBoByLinkedBo needFreezeWhenScroll needLoadFromInTables needMarkNew needUploadToOutTable newId params progressSteps questionnaires staticValue titleOrderIndex titleToShow type unacceptableValue useAsKeyInMigration viewType
-BoStructDto options.*: fieldOption newOptionId
+BoStructDto massFieldCodes.*: fieldCodes[] ownerFieldArchetype=FIELD_ARCHETYPE
+BoStructDto nativeFields.*: archetype=FIELD_ARCHETYPE boFieldCodes[] boRefStruct{} chosenAccessRight? fieldTabs{} gantTableLocations{} gridPosition{} groupingInfo{} hideLabel? isCodeReadonly? isSystem? label{} linkedCoSettings{} nativeFieldId needChangeParentBoByLinkedBo? needFreezeWhenScroll? needLoadFromInTables? needMarkNew? needUploadToOutTable? newId params{} progressSteps{} questionnaires{} staticValue{} titleOrderIndex# titleToShow? type=FIELD_TYPE unacceptableValue? useAsKeyInMigration? viewType=FIELD_VIEW_TYPE
+BoStructDto nativeFilters.*: dateFrom dateTo isCurrentUser? isEmptyValue? orgUnitIds{#} type=NATIVE_FIELD_TYPE
+BoStructDto options.*: fieldOption{} newOptionId
 BoStructDto params: buttonTypes contentType enableSequence needDisableTabs showAsStepper url viewType
-BoStructDto printForms: fileId fileType name newId orderIndex printFormCode
-BoStructDto progressSteps.*: code label orderIndex
-BoStructDto questionnaireDto: code isColumn label orderIndex
-BoStructDto questionnaires.*: newId questionnaireDto
-BoStructDto signatures.*: code fieldCodes gridPosition label massFieldCodes massPrintFormCodes newId printFormCodes signingPhoneCode tabCode type
-BoStructDto tabCode|tabCodePath: tabCode tabGroupCode
-BoStructDto timelineTemplates.*: columns
-CompanyGlobalMethodsStructDto (top): @class scriptDefIds
+BoStructDto printForms: fileId fileType=PRINT_FORM_FILE_TYPE name newId orderIndex# printFormCode
+BoStructDto progressSteps.*: code label labelEng labelKaz labelQaz orderIndex#
+BoStructDto questionnaireDto: code isColumn? label labelEng labelKaz labelQaz orderIndex#
+BoStructDto questionnaires.*: newId questionnaireDto{}
+BoStructDto signatures.*: code defaultValue fieldCodes{} gridPosition{} label{} massFieldCodes{} massPrintFormCodes{} newId printFormCodes{#} signingPhoneCode tabCode{} type=WIDGET_TYPE
+BoStructDto tabCode|tabCodePath: tabCode tabGroupCode tabGroupName tabName
+BoStructDto timelineTemplates.*: columns{}
+CompanyGlobalMethodsStructDto (top): @class scriptDefIds[]
 CompanyMetadataStructDto (top): @class departmentBoId personBoId personGroupBoId
-CompanySettingsStructDto (top): @class kind payloadJson
+CompanySettingsStructDto (top): @class kind=SETTINGS_EXPORT_KIND payloadJson
 ExportStructFileDto (top): @class content fileId mimeType name
-ExportStructInstanceDto (top): @class boCode compositeId fieldMap kind sources
-ExportStructInstanceDto accessRightsInstanceSource: accessSetType accessSourceType boCode fieldCode tabCode
+ExportStructInstanceDto (top): @class boCode compositeId fieldMap{} kind=KIND sources[]
+ExportStructInstanceDto accessRightsInstanceSource: accessSetType=ACCESS_SET_TYPE accessSourceType=ACCESS_SOURCE_TYPE boCode fieldCode tabCode
 ExportStructInstanceDto defaultValueInstanceSource: boCode fieldCode
-ExportStructInstanceDto fieldMap.*: isUnique kind orderIndex showTable storedValue type
-ExportStructInstanceDto scriptInstanceSource: boCode fieldCode isWork runWay
-ExportStructInstanceDto settingsInstanceSource: settingsKind
-ExportStructInstanceDto sources: accessRightsInstanceSource defaultValueInstanceSource scriptInstanceSource settingsInstanceSource sourceType
-MenuItemStructDto (top): @class accessGroup boCode boName boPages bracketFilter chosenAccessRight iconName isPanel menuItemCode menuItemName menuItemType needCountMenuItem needHideInMobApp orderIndex parentMenuItemCode
-MenuItemStructDto accessGroup: add all archive create delete denyAll duplicate edit export view
-MenuItemStructDto add|all|archive|create|delete|duplicate|edit|export|view: denyAll fromFields orgUnitIds participants
-MenuItemStructDto boPages: calendarIndex groupingIndex isCalendarEnabled isGroupingEnabled isKanbanEnabled isListEnabled isMapEnabled isTimelineEnabled kanbanFieldCode kanbanIndex listIndex mapIndex timelineFieldCode timelineIndex
-MenuItemStructDto bracketFilter: boCode brackets type
-MenuItemStructDto brackets.*: connectionType dynamicFilters nativeFilters notType order parentTreeIds
-MenuItemStructDto nativeFilters.*: isCurrentUser isEmptyValue orgUnitIds type
-ReportGroupStructDto (top): @class groupKey isGeneral name nameEng nameKaz nameQaz
-ScriptDefStructDto (top): @class blocks compositeId expressions
-ScriptDefStructDto args.*: exprId name order
-ScriptDefStructDto blocks.*: @class bodyBlockId branches downBlockId elementVarName exitType ifExprId leftExprId methodName params returnExprId returnType rightExprId srcExprId targetArrowId thenBlockId valueExprId varName x y
-ScriptDefStructDto branches.*: blockId exprId hasExpr order
-ScriptDefStructDto expressions.*: @class actId argExprIds args boCode canWriteValue constType enumBaseType enumValue exprValueType fieldCode funcName isTextMultiline latitude leftExprId longitude methodArgs more objectDescriptor opType optionCode optionInstanceId optionSource rightExprId useArgNames value valueTypeStruct varBlockId
-ScriptDefStructDto more.*: exprId opType order
-ScriptDefStructDto params.*: name order type
-ScriptDefStructDto returnType|type|valueTypeStruct: baseType boCode boCodeToId enumNativeName fieldCode fieldCodeToId isArray type
+ExportStructInstanceDto fieldMap.*: isUnique? kind=BUSINESS_FIELD_KIND orderIndex# showTable? storedValue type=FIELD_TYPE
+ExportStructInstanceDto processInstanceSource: boCode isWork?
+ExportStructInstanceDto scriptInstanceSource: boCode fieldCode isWork? runWay=SCRIPTS_RUN_WAY
+ExportStructInstanceDto settingsInstanceSource: settingsKind=SETTINGS_EXPORT_KIND
+ExportStructInstanceDto sources: accessRightsInstanceSource{} defaultValueInstanceSource{} processInstanceSource{} scriptInstanceSource{} settingsInstanceSource{} sourceType=STRUCT_INSTANCE_SOURCE_TYPE
+HolderAccessSliceDto (top): @class accessType=ACCESS_TYPE boCode boName entityCode fieldCode holderKey holderKeyKind=HOLDER_KEY_KIND holderLabel holderType=ORG_UNIT_TYPE placeKind=HOLDER_ACCESS_PLACE_KIND placeLabel rowId tabCode
+MenuItemStructDto (top): @class accessGroup{} boCode boName boPages{} bracketFilter{} chosenAccessRight? displayNameEng displayNameKaz displayNameQaz iconName isPanel? menuItemCode menuItemName menuItemType=MENU_ITEM_TYPE needCountMenuItem? needHideInMobApp? orderIndex~ parentMenuItemCode
+MenuItemStructDto accessGroup: add{} all{} archive{} create{} delete{} denyAll? duplicate{} edit{} export{} view{}
+MenuItemStructDto add|all|archive|create|delete|duplicate|edit|export|view: authorsField{} denyAll? fromFields{} orgUnitIds[] participants?
+MenuItemStructDto authorsField|fromFields.*: author? childDepartment? content? department? employees? fieldCodes[] head? parentDepartment?
+MenuItemStructDto boPages: calendarIndex# groupingIndex# isCalendarEnabled? isGroupingEnabled? isKanbanEnabled? isListEnabled? isMapEnabled? isTimelineEnabled? kanbanFieldCode kanbanIndex# listIndex# mapIndex# timelineFieldCode timelineIndex#
+MenuItemStructDto bracketFilter: boCode brackets{} type=FILTER_TYPE
+MenuItemStructDto brackets.*: connectionType=BRACKET_CONNECTION_TYPE dynamicFilters{} nativeFilters{} notType=BRACKET_NOT_TYPE order# parentId parentTreeIds{#}
+MenuItemStructDto dynamicFilters.*: boiIds{#} businessObjectCode dateFrom dateTo fieldCode fromFieldCodes{#} isCurrentUser? isEmptyValue? numberFrom~ numberTo~ type=FIELD_TYPE value
+MenuItemStructDto nativeFilters.*: dateFrom dateTo isCurrentUser? isEmptyValue? orgUnitIds{#} type=NATIVE_FIELD_TYPE
+ReportGroupStructDto (top): @class groupKey isGeneral? name nameEng nameKaz nameQaz orderIndex~
+ReportStructDto (top): @class accessGroup{} description descriptionEng descriptionKaz descriptionQaz groupIsGeneral? groupKey groupName hasAccessRights? nameEng nameKaz nameQaz orderIndex~ reportCode reportColumns{} reportFilter{} reportName
+ReportStructDto accessGroup: add{} all{} archive{} create{} delete{} denyAll? duplicate{} edit{} export{} view{}
+ReportStructDto add|all|archive|create|delete|duplicate|edit|export|view: authorsField{} denyAll? fromFields{} orgUnitIds[] participants?
+ReportStructDto authorsField|fromFields.*: author? childDepartment? content? department? employees? fieldCodes[] head? parentDepartment?
+ReportStructDto attribute: boFields{} fieldCode fieldLabel fieldType=FIELD_TYPE hasInnerFields? isCoAttribute? refBoCode
+ReportStructDto grouping.*: columnCode columnTitle
+ReportStructDto numericTotalList.*: filter id label labelMap labelMapEng labelMapKaz labelMapQaz orderIndex#
+ReportStructDto reportColumns.*: actual? attribute{} boCode bundle code columnType=REPORT_COLUMN_TYPE excelColumnName formula isNestedBo? isShowAsLink? linkWithParentBo mainColumn? nesting{} numericTotalList{} orderIndex~ showInTable? showWhileGroupType=REPORT_COLUMN_GROUPING_TYPE title titleEng titleKaz titleQaz totalFilter totalGroupType=REPORT_COLUMN_GROUPING_TYPE totalSignature totalSignatureEng totalSignatureKaz totalSignatureQaz
+ReportStructDto reportFilter: grouping{} parameters sortColumnCode sortLabel sortType=REPORT_FILTER_SORT_TYPE
+ScriptDefStructDto (top): @class blocks{} compositeId expressions{}
+ScriptDefStructDto args.*: exprId name order#
+ScriptDefStructDto blocks.*: @class=BLOCK_CLASS bodyBlockId branches{} circleBlockId downBlockId elementVarName exitType=BLOCK_EXIT_TYPE holdBlockId ifExprId leftExprId methodName params{} returnExprId returnType{} rightExprId srcExprId targetArrowId thenBlockId valueExprId varName x~ y~
+ScriptDefStructDto branches.*: blockId exprId hasExpr? order#
+ScriptDefStructDto expressions.*: @class=EXPR_CLASS actId argExprIds{} args{} boCode boiId canWriteValue? constType enumBaseType enumValue exprValueType=EXPR_VALUE_TYPE fieldCode funcName geoPointShowType=GEO_POINT_SHOW_TYPE holdExprId isTextMultiline? latitude~ leftExprId longitude~ methodArgs{} more{} objectDescriptor oldBoId opType=OP_TYPE optionCode optionInstanceId optionSource=OPTION_SOURCE rightExprId tabFieldPath{} textareaHeight textareaWidth useArgNames? value valueTypeStruct{} varBlockId x~ y~
+ScriptDefStructDto more.*: exprId opType=OP_TYPE order#
+ScriptDefStructDto params.*: name order# type{}
+ScriptDefStructDto returnType|type|valueTypeStruct: baseType boCode boCodeToId enumNativeName fieldCode fieldCodeToId isArray? type=VALUE_TYPE
+ScriptDefStructDto tabFieldPath: tabCode tabGroupCode
+=BLOCK_CLASS BlockAssignStruct|BlockConStruct|BlockExitStruct|BlockFixEmptyStruct|BlockFixEntryPointStruct|BlockFixMethodStruct|BlockFixStruct|BlockForeachStruct|BlockFuncStruct|BlockIfStruct|BlockNewVarStruct|BlockObjectStruct|BlockReturnStruct|BlockSetFieldStruct|BlockSetVarStruct|BlockStruct|BlockSwitchExitStruct
+=EXPR_CLASS ExprActStruct|ExprBoiFindStruct|ExprCallStruct|ExprConstStruct|ExprCreateObjectStruct|ExprFieldStruct|ExprFixEmptyStruct|ExprFixStruct|ExprFuncStruct|ExprNewBoiStruct|ExprObjectStruct|ExprOpStruct|ExprStruct|ExprValueStruct|ExprVarStruct
+=FIGURE_CLASS FigureEnterStruct|FigureExitStruct|FigureFormStruct|FigureParallelToSingleStruct|FigurePointStruct|FigureScriptStruct|FigureSingleToParallelStruct|FigureStruct|FigureSwitchStruct|FigureTerminatorStruct|FigureTimerStruct
+=ACCESS_SET_TYPE ALL|VIEW|EDIT|CREATE|DELETE|ARCHIVE|EXPORT|DUPLICATE|ADD
+=ACCESS_SOURCE_TYPE BO|FIELD|TAB
+=ACCESS_TYPE all|create|view|edit|delete|archive|export|duplicate|add
+=BLOCK_EXIT_TYPE FROM_CIRCLE|FROM_CIRCLE_ITER|FROM_METHOD|FROM_METHOD_BY_ARROW
+=CATEGORY BO|BO_DICTIONARY|BO_COMPOSITE|BO_PANEL|BO_PROCESS
+=DICTIONARY_FIELDS CODE|LABEL
+=FIELD_ARCHETYPE NATIVE|DYNAMIC|WIDGET
+=FIELD_REMOVE_TYPE STRIKETHROUGH|HIDE|DISCONNECT
+=FIELD_TYPE INPUT_TEXT|INPUT_TEXT_LANG|TEXTAREA|TEXTAREA_LANG|STATIC_TEXT|INPUT_PHONE|INPUT_EMAIL|INPUT_NUMBER|CHECKBOX|DATE|PERIOD|PERIOD_TIME|DROPDOWN_SINGLE|FILE_UPLOAD|USER_DROPDOWN_MULTI|CHECKLIST|RADIO_BUTTON_GROUP|BO|CO|YEAR|YEAR_AND_MONTH|FULL_DATE|TIME|GEO_POINT|TAB_GROUP|LINK|QUESTIONNAIRE|PROGRESS_BAR
+=FIELD_VIEW_TYPE SINGLE|MULTIPLE|TABLE|FIELDS
+=FILTER_TYPE MENU_ITEM|BUSINESS_FIELD|PERSON
+=GROUP_KIND DEFAULT|DICTIONARY|MANUAL|PROCESS
+=KIND GENERAL|COMPANY|PERSON|DEPARTMENT|PERSON_GROUP
+=NATIVE_FIELD_TYPE CREATED_AT|LAST_MODIFIED_AT|CREATED_BY|LAST_MODIFIED_BY|PARTICIPANTS|OPEN_COUNT|IN_MIGRATION_UPDATED_AT
+=PROCESS_RUN_WAY ON_INSTANCE_CREATE|ON_FIELD_CHANGE|SCHEDULED|ON_MIGRATION_END
+=WIDGET_TYPE SIGNATURE|BUTTON|IFRAME|CAPTCHA|CURRENT_DATE|CURRENT_DAY|CURRENT_MONTH|CURRENT_DAY_AND_MONTH|CURRENT_YEAR|CURRENT_USER
+=SCRIPTS_RUN_WAY ON_OPEN_FORM|AFTER_SAVE|ON_CLOSE_FORM|ON_FIELD_CHANGE|ON_INSTANCE_CREATION
+=VIEW_TYPE FORM|TAB
+=BRACKET_CONNECTION_TYPE AND|OR
+=BRACKET_NOT_TYPE DEFAULT|NOT
+=BUSINESS_FIELD_KIND GENERAL|COMPANY_NAME|COMPANY_CODE|COMPANY_EMAIL|COMPANY_USER_ROLE|COMPANY_ENABLED|PERSON_SURNAME|PERSON_NAME|PERSON_EMAIL|PERSON_PHONE|PERSON_POSITION|PERSON_ACCESS_LEVEL|PERSON_STATUS|PERSON_AVATAR_FILE_ID|PERSON_DEPARTMENT|PERSON_PERSON_GROUP|PERSON_PHONE_VERIFIED|PERSON_AD_GUID|PERSON_AD_EMPLOYEE_ID|PERSON_IS_EXTERNAL|PERSON_IS_LANG|DEPARTMENT_NAME|DEPARTMENT_PARENT|DEPARTMENT_HEADER|DEPARTMENT_PERSON|PERSON_GROUP_HEADER|PERSON_GROUP_PERSON|PERSON_GROUP_NAME
+=EXPR_VALUE_TYPE VAR_REF|THIS_PROCESS|CONST
+=GEO_POINT_SHOW_TYPE DEGREES_PARTS|DEGREES_MIN_SEC
+=HOLDER_ACCESS_PLACE_KIND BO|FIELD|TAB|BUTTON|CAPTCHA|CURRENT_DATE|CURRENT_USER|SIGNATURE|PRINT_FORM|REPORT|MENU|BO_LIST
+=HOLDER_KEY_KIND EMAIL|EXTERNAL_ID|NAME
+=KANBAN_CARD_LOCATION_TYPE HEADER|CONTENT|FOOTER
+=MENU_ITEM_TYPE BO_MANAGER|COMPANY_MANAGER|BO|SETTINGS|GROUP|REPORT|ANALYTIC|CALCULATOR
+=OP_TYPE Concat|Plus|Minus|Mul|Div|Or|And|Xor|Not|Less|LessEq|More|MoreEq|Eq|NotEq|OrEq|AndNotEq
+=OPTION_SOURCE FROM_FIELD|FROM_BO
+=ORDER_STATE ASC|DESC|UNSET
+=ORG_UNIT_TYPE PERSON|GROUP|DEPARTMENT
+=PRINT_FORM_FILE_TYPE DOCX|PDF
+=REPEAT_PROCESS_TYPE EVERYDAY|EVERY_WEEK|EVERY_MONTH|EVERY_LAST_DAY_OF_MONTH|EVERY_WORKING_DAY|EVERY_LAST_WORKING_DAY_OF_MONTH
+=REPEAT_UNTIL_PROCESS_TYPE NO_END_DATE|REPEAT_COUNT|EXPIRATION_DATE
+=REPORT_COLUMN_GROUPING_TYPE MAX_VALUE|MIN_VALUE|ELEMENT_COUNT|UNIQUE_COUNT|AVERAGE_VALUE|TOTAL|FIRST_VALUE|LAST_VALUE
+=REPORT_COLUMN_TYPE BO|FORMULA|BUNDLE|NESTING
+=REPORT_FILTER_SORT_TYPE ASC|DESC
+=SCRIPT_EXPORT_KIND ON_OPEN_FORM|ON_CLOSE_FORM|AFTER_SAVE|ON_INSTANCE_CREATION|ON_FIELD_CHANGE|METHODS
+=SETTINGS_EXPORT_KIND LANGUAGES|MOBILE|PHYSICAL_REMOVAL|TELEPHONY|OFFLINE|IN_MIGRATION|OUT_MIGRATION|MESSENGER|OTP|NAVIGATOR|AUDIT_TRAIL|MIGRATION_MONITORING|SCRIPT_SETTINGS|GLOBAL_METHODS|APPEARANCE
+=STRUCT_INSTANCE_SOURCE_TYPE ACCESS_RIGHTS|DEFAULT_VALUE|PROCESS|SCRIPT|SETTINGS
+=TEXT_FIELD_CASE UPPER|LOWER|NONE
+=TIMER_UNIT_TYPE MINUTES|HOURS|DAYS
+=VALUE_TYPE Bool|Text|TextLang|Number|Bo|BoField|Co|Date|Period|GeoPoint|SingleSelect|Object|EnumRef|Tab|Widget|File|ProgressBar|Report|ReportColumn|Filter
 ```
 
-> **Reading in chunks? You are NOT done.** The cookbook core runs on to «0.11 Building the zip»
-> (≈ 700 more lines): the field template right below, links 0.5a, dictionary 0.5b, kanban 0.5c, menu 0.5d,
+> **Reading in chunks or file by file? You are NOT done.** The cookbook core runs on to «0.11 Building the zip»
+> (≈ 700 more lines): the field template 0.5, links 0.5a, dictionary 0.5b, kanban 0.5c, menu 0.5d,
 > ids 0.7, layout 0.8a, hard rules 0.9, self-check
-> 0.10. Call the reader again with the next offset before you ask, plan or write anything.
+> 0.10. Call the reader again with the next offset, or open the next file, before you ask, plan or write anything.
 
 ### 0.5 The field template — one copy per field
 
@@ -1113,7 +1185,7 @@ To put a BO item inside the group, add `"parentMenuItemCode":"<the GROUP's menuI
 Rules `[C]`:
 
 - **A `GROUP` line carries NO `boPages`, NO `bracketFilter`, NO `boCode` / `boName`.** A `BO` line carries
-  both `boPages` and `bracketFilter`; `bracketFilter.boCode` repeats `boCode`, `brackets: {}` = every record.
+  `boPages`; `bracketFilter.boCode` repeats `boCode`, `brackets: {}` or no `bracketFilter` at all = every record.
 - `kanbanFieldCode` appears ONLY when the kanban is on; it is a `DROPDOWN_SINGLE` of that BO AND a key of
   its `kanbanCardTemplates` (0.5c). **A BO with a `status` dropdown opens its kanban by `status`** — another
   dropdown (a service type, a category) only on a SECOND item of the same BO beside the status one.
@@ -1438,7 +1510,7 @@ sees, not counting headings, the `TAB_GROUP` itself and the system fields of ste
      the line printed below `[C]`;
    - **an EXISTING BO** — take its `AccessStructDto` line from a FRESH export of the stand and add only
      `fieldAccessStructMap.<tabs code>.tabAccessStructMap.tab_system` to it; never rebuild it from the
-     template (that opens what the stand had locked).
+     template (that opens what the stand had locked), never leave it out (that opens every closed tab, 0.9 rule 10).
 7. **The record window** (`gridLayoutPosition`, 0.4) `[C]`: the dialog is exactly `h·30` px tall and
    `w/16` of 90 % of the browser width; its title and buttons take 99 px, so **`h` = form rows + 5**
    (form rows = `max(y + rows)` of the top-level cells, a `TAB_GROUP` counted with its own `rows`). The
@@ -1501,17 +1573,23 @@ the BO's category. Count it in `objectCount`.
 8. Ids are 16 chars over `A-Za-z0-9@~`, deterministic, and the three equalities of 0.7 hold.
 9. `isRequired` + `isReadonly` both true = an unsaveable record.
 10. **The rights line (`AccessStructDto`) by case.** Import APPLIES it and **replaces** every right of that
-    BO with the line's (§7, §8); a BO with no line keeps the stand's rights.
+    BO with the line's (§7, §8). Without it the BO keeps its own rights and the rules of its ordinary fields, **but
+    every tab and every system field that the BO line carries is opened to everyone** (§8 "Rights the archive leaves
+    out") `[C]`.
     - **An amendment** of a given export or of your own archive (0.7 cases 1–2) — the line travels as the
-      source has it, changed only where the user asked.
+      source has it, changed only where the user asked, **together with the source's unit lines**
+      (`ExportStructInstanceDto` of `Person` / `PersonGroup` / `Department`): a unit without its line loses the right.
     - **A blind update** — the BO is on the stand and there is no export of it, or one taken without «Права
-      доступа» — no line, unless the user asks to change rights; then the line holds the WHOLE wanted set.
-      Not fully known → ask for an export with rights or the full matrix.
+      доступа» — ask for an export with rights. There is none → no rights line, and leave the `TAB_GROUP` fields and
+      `nativeFields` you do not change out of the BO line; the change needs them → name in the report the tabs
+      and system fields to close again after the import (`MYBPM-UI-API.md` R5 step 6). The user asks to change rights →
+      the line holds the WHOLE wanted set; not fully known → ask for the full matrix.
     - **A NEW BO** — always a line: the rights the task defines, or, when it says nothing about rights, the
       all-open line of 0.8a step 6. «Всем», «никому», the author (`authorsField.author`), participants and a
-      Person field (`fromFields`) need no ids; a group (`G-<id>`) or a department (`D-<id>`) needs the
-      TARGET stand's id from the user — ids from another stand grant nothing. No id → that right is a
-      stand-side step in the report (0.2d). The `orgUnitIds` form of a single user is `[U]`.
+      Person field (`fromFields`) need no ids; a group (`G-<id>`), a department (`D-<id>`) or a user
+      (`P-<id>`) needs the TARGET stand's id from the user — ids from another stand grant nothing — and a unit line
+      of its own, printed in §8 "Unit lines"; without that line the apply drops the unit `[C]`. No id → that right is a
+      stand-side step in the report (0.2d).
     The hidden system tab (0.8a step 6) follows the same cases: a new BO ships the all-open line printed
     there, an existing BO its freshly exported line plus the `tab_system` rule.
 11. Records (instance data) do NOT go into this archive — they are an xlsx, **Part III** of this document.
@@ -1526,7 +1604,7 @@ the BO's category. Count it in `objectCount`.
     `dynamicFields` is not a valid archive.
 14. A menu line (0.5d) names its parent, its BO and — only when a kanban is on — its column field BY
     CODE, and carries no id.
-    A `GROUP` line has no `boPages` / `bracketFilter`; a `BO` line has both. A `kanbanFieldCode` whose BO
+    A `GROUP` line has no `boPages` / `bracketFilter`; a `BO` line has `boPages`. A `kanbanFieldCode` whose BO
     carries no card template for that field gives a kanban that cannot be drawn (0.5c). A `kanbanFieldCode`
     other than `status` only when the user asked for a board by that field (0.5d «Kanban only by `status`»).
 15. **Every BO shows at least one field in its registry** (`tableColToShow: true` on at least one
@@ -1547,7 +1625,7 @@ the BO's category. Count it in `objectCount`.
     Its ids are resolved by code on import (0.2a), so nothing stops you shipping it — never a process without it.
 19. **A BO that already exists on the stand is changed only through its fresh export line**, never through a
     line rebuilt from the template of 0.4 — that resets its header settings and moves it (0.2a, last row; how to
-    take the export: §2 «Taking a fresh export — the minimum»). An import never deletes a field, tab or option (§8).
+    take the export: §2 «Taking a fresh export — the minimum»). An import deletes no single tab or option, and a field only when told to on the import screen (§8).
 
 > **Reading in chunks? Keep going** to «0.11 Building the zip» — the self-check and the zip
 > steps below are part of the core.
@@ -1576,20 +1654,21 @@ the BO's category. Count it in `objectCount`.
       «built» (the hook / process you added) or «вводится вручную, потому что …»; a task that needs no script or
       process stays without one. The other `REMINDER` lines ask for one sentence in the report each, not a
       change: a code off 0.6a («the code is already on the stand» — a stand code is never renamed), each rights
-      line and each BO without one (name the case of 0.9 rule 10), the generic default menu icon (only when the
+      line and each BO without one (name the case of 0.9 rule 10), rights the apply would open or take away (what is closed
+      again and by whom, §7, §8), the generic default menu icon (only when the
       user asked for no icons), a list `defaultValue` that is no option's `newOptionId` (right only on the
       SAME BO it was exported from, §3), a text field whose name holds a date, a month, a year, a range or a
       quantity, a number whose label holds a date, a month or a year, and a label with a format hint (0.5
       «Field type by meaning»: the typed field, or «текстом / числом, потому что …»), and the lines on what the given export carries unchanged (below). A
       line that starts with `FATAL` is a defect the import itself fails on; every other line builds something
-      other than asked — both are fixed before the file goes out. The prose
-      checks below stay mandatory — the lint does not replace them.
+      other than asked — both are fixed before the file goes out. The
+      checks of 0.10a stay mandatory — the lint does not replace them.
       **How to run it:** the function is plain JavaScript — call `lintArchive(<the text of
       data-*/0000001.mybpm>, <the whole text of this document>, <the text of data-*/metadata.mybpm>, <the
       text of the given export's data-*/0000001.mybpm>)` in any JavaScript engine your sandbox has and print
-      what it returns. The second argument checks every key (0.4a) and its place (0.4b) and `iconName` (0.16) against this
+      what it returns. Put `lintKinds` of 0.10c into the same script, for a file with report lines `lintReports` of 0.10b too. The second argument checks every key (0.4a), its place and the kind of its value (0.4b) and `iconName` (0.16) against this
       document, the third the `objectCount` of 0.1. The fourth is passed ONLY on an amendment of an export
-      (0.7 case 1, 0.2a «To CHANGE a BO»): every line about a BO header, field, widget, script, rights line or
+      (0.7 case 1, 0.2a «To CHANGE a BO»): every line about a BO header, field, widget, script, rights line, report or
       process the source carries byte-for-byte is folded into ONE `REMINDER … left as exported` — keep every
       other key and value as exported, fix a carried-over defect only when the user asked to change that
       part; a line on what you added or changed stays a defect. A file built from scratch gets no fourth
@@ -1600,7 +1679,7 @@ the BO's category. Count it in `objectCount`.
 
 ```js
 function lintArchive(jsonl, doc, meta, source) { // jsonl = the whole text of data-*/0000001.mybpm, doc = the whole text of THIS document, meta = the text of data-*/metadata.mybpm when you have it, source = the 0000001.mybpm text of the export this file amends
-const out = [], err = (s) => out?.push(s), fatal = (s) => err("FATAL " + s), L = []; // FATAL = the import fails outright; every other line but REMINDER builds something other than asked
+const out = [], ON = new Map(), err = (s, on) => { out?.push(s); if (on) ON?.set(s, on); }, fatal = (s) => err("FATAL " + s), L = []; // FATAL = the import fails outright; every other line but REMINDER builds something other than asked
 String(jsonl).trimEnd().split("\n").forEach((l, i) => {
   try { const o = JSON.parse(l); o && typeof o === "object" && !Array.isArray(o) ? L.push(o) : fatal(`line ${i + 1}: not a JSON object — no array wrapper (0.9 rule 3)`); }
   catch { fatal(`line ${i + 1}: does not parse — one minified JSON object per line, no blank line (0.9 rule 3)`); }
@@ -1610,7 +1689,8 @@ if (!/[^\n]\n$/.test(String(jsonl))) err(`the payload must end with exactly one 
 const om = /^objectCount-(\d+)(\s*)$/.exec(meta ?? "");
 if (meta !== undefined && (!om || +om?.[1] !== L.length)) fatal(`metadata.mybpm is ${JSON.stringify(meta)}, must be "objectCount-${L.length}" (0.9 rule 2)`);
 else if (om?.[2]) err(`metadata.mybpm ends with whitespace — "objectCount-${L.length}" alone (0.11)`);
-const cls = (o) => String(o?.["@class"]).split(".").pop(), of = (c) => L.filter((o) => cls(o) === c);
+const cls = (o) => String(o?.["@class"]).split(".").pop(), of = (c, from = L) => from.filter((o) => cls(o) === c);
+const SRC = source ? String(source).trimEnd().split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []; // the lines of the export this file amends
 const has = (o, k) => o !== null && typeof o === "object" && k in o; // the `in` operator throws on a number or a string an archive may hold
 const it = (v) => (Array.isArray(v) ? v : typeof v === "string" ? [...v] : []); // what for…of walks; any other value of an archive walks as []
 const all = (o) => Object.entries(o ?? {}), vals = (o) => Object.values(o ?? {}), bos = of("BoStructDto");
@@ -1627,9 +1707,9 @@ const NAME = [], name = (t, c, re, want) => re?.test(String(c)) || NAME.push(`${
 const OBJ = [/^[A-Z][a-z0-9]*(_[a-z0-9]+)*$/, "Capitalised snake_case"], LOW = [/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/, "lower snake_case"];
 const CHK = [/^is_[a-z0-9]+(_[a-z0-9]+)*$/, "is_*"], TABS = [/^tabs(_[a-z0-9]+)*$/, "tabs / tabs_*"], TAB = [/^tab_[a-z0-9]+(_[a-z0-9]+)*$/, "tab_*"];
 const RM = /^(STRIKETHROUGH|HIDE|DISCONNECT)$/, DEF_ICON = [], DV = [];
-L.forEach((o, i) => /^kz\.greetgo\.mybpm\.reg\.structure\.model\.(dto\.\w+|access\.AccessStructDto)$/.test(o?.["@class"])
+L.forEach((o, i) => /^kz\.greetgo\.mybpm\.reg\.structure\.model\.(dto\.\w+|access\.(AccessStructDto|HolderAccessSliceDto))$/.test(o?.["@class"])
   || fatal(`line ${i + 1}: @class ${o?.["@class"]} — copy it from its template (0.9 rule 4)`));
-const groups = of("BoGroupStructDto"), order = new Set(), gcodes = new Set(), noBo = !bos?.length && (menu?.length || gm?.length || of("CompanySettingsStructDto").length); // menu lines, global methods or company settings alone (§5d, §5e)
+const groups = of("BoGroupStructDto"), order = new Set(), gcodes = new Set(), noBo = !bos?.length && (menu?.length || gm?.length || ["CompanySettingsStructDto", "ReportStructDto", "AccessStructDto", "HolderAccessSliceDto"].some((c) => of(c).length)); // menu lines, global methods, company settings, reports or rights alone (§1, §5d, §5e, §7)
 const BUILT = new Map([["Person", "PERSON"], ["Department", "DEPARTMENT"], ["PersonGroup", "PERSON_GROUP"]]); // a built-in BO's line sits in no group (§6 «Built-in BOs»)
 if (!noBo && !groups?.length && (!bos?.length || bos?.some((b) => !BUILT.has(b?.code)))) fatal(`no BoGroupStructDto line (0.3)`);
 if (!noBo && !bos?.length) fatal(`no BoStructDto line (0.4)`);
@@ -1658,8 +1738,51 @@ for (const a of acc) for (const [k, v] of all(a?.fieldAccessStructMap)) for (con
   if (bo && !(g?.type === "TAB_GROUP" && g?.fieldTabs?.[t])) err(`rights of ${a?.boCode}: tab rule ${k}.${t} names no tab of a TAB_GROUP of ${a?.boCode} (§7)`);
 }
 if (acc?.length) err(`REMINDER rights lines of ${acc?.map((a) => a?.boCode).join(", ")}: name each one's case in the report — an amendment (the source archive's line, changed only where asked), a new BO (always a line; orgUnitIds only ids the user gave), a blind update (only when the user asked to change rights, and the whole set) (0.9 rule 10)`);
-const bare = bos?.filter((b) => b?.category !== "BO_COMPOSITE" && !acc?.some((a) => a?.boCode === b?.code)).map((b) => b?.code);
+const bareBos = bos?.filter((b) => b?.category !== "BO_COMPOSITE" && !acc?.some((a) => a?.boCode === b?.code)), bare = bareBos?.map((b) => b?.code);
 if (bare?.length) err(`REMINDER ${bare?.join(", ")}: no rights line — right only for a blind update of a BO already on the stand; a new BO always carries one, the all-open line of 0.8a step 6 when the task says nothing about rights (0.9 rule 10)`);
+const few = (a) => [...new Set(a)].slice(0, 8).join(", ") + (new Set(a).size > 8 ? ", …" : "");
+const idle = acc?.filter((a) => !bos?.some((b) => b?.code === a?.boCode)).flatMap((a) => all(a?.fieldAccessStructMap).flatMap(([k, v]) => Object.keys(v?.tabAccessStructMap ?? {}).map((t) => `${a?.boCode}.${k}.${t}`)));
+if (idle?.length) err(`REMINDER tab rules ${few(idle)}: no BO line of that BO in the file - the stand ignores them without a word, the tabs keep the rules they have: to change one, carry the BO line with its TAB_GROUP, else say so in the report (§8)`);
+const opened = bareBos?.filter((b) => all(b?.nativeFields).length || vals(b?.dynamicFields).some((f) => f?.type === "TAB_GROUP")).map((b) => b?.code);
+if (opened?.length) err(`REMINDER ${few(opened)}: on the stand already? Without a rights line the apply opens to EVERYONE each tab and system field of these BO lines that is closed there, and no rollback closes it: amend an export taken WITH "Права доступа", or name in the report what to close again (0.9 rule 10, §8)`);
+for (const a of acc) { // the rule of a system field is lost whatever the rights line says
+  const nat = bos?.find((b) => b?.code === a?.boCode)?.nativeFields, shut = all(a?.fieldAccessStructMap).filter(([k, v]) => nat?.[k] && ["view", "edit"].some((x) => v?.accessGroupStruct?.[x]?.denyAll === true)).map(([k]) => k);
+  if (shut?.length) err(`REMINDER rights of ${a?.boCode}: the rule of system field ${few(shut)} does not arrive while the BO line carries the field, everyone sees it after the apply: leave the field out of the BO line, or name in the report what to close again (0.12)`);
+}
+const loose = (t, o, ps) => { // without the top-level denyAll of its struct only the rule of `all` acts
+  const bad = ps?.filter(([, x]) => x && x?.denyAll !== true && x?.all?.denyAll !== true && vals(x).some((v) => v?.denyAll === true)).map(([p]) => p);
+  if (bad?.length) err(`${t}: ${few(bad)} closed without the top-level "denyAll": true of the same struct - open to EVERYONE after the apply, though the constructor shows the lock (§7)`, [o]);
+};
+for (const a of acc) loose(`rights of ${a?.boCode}`, a, [["the BO", a?.boAccessStruct], ...all(a?.fieldAccessStructMap).flatMap(([k, v]) => [[`field ${k}`, v?.accessGroupStruct], ...all(v?.tabAccessStructMap).map(([c, x]) => [`tab ${k}.${c}`, x])])]);
+for (const m of menu) loose(`menu ${m?.menuItemCode}`, m, [["the item", m?.accessGroup]]);
+for (const r of of("ReportStructDto")) loose(`report ${r?.reportCode}`, r, [["the report", r?.accessGroup]]);
+// units: each one named in a right needs a line of its own, and that line the source ACCESS_RIGHTS
+const UK = { Person: "P", PersonGroup: "G", Department: "D" }, unitLines = of("ExportStructInstanceDto").filter((r) => BUILT.has(r?.boCode));
+const known = new Set(unitLines?.map((r) => `${UK[r?.boCode]}-${String(r?.compositeId).split("-").pop()}`));
+const unitsIn = (o) => !o || typeof o !== "object" ? [] : all(o).flatMap(([k, v]) => k === "orgUnitIds" ? it(v).map((x) => String(x)) : unitsIn(v));
+for (const [t, o] of [...acc?.map((a) => [a?.boCode, [a?.boAccessStruct, a?.fieldAccessStructMap]]), ...menu?.map((m) => [`menu ${m?.menuItemCode}`, m?.accessGroup]), ...of("ReportStructDto").map((r) => [`report ${r?.reportCode}`, r?.accessGroup])]) {
+  const form = (u) => /^[GPD]-[A-Za-z0-9@~]{16}$/.test(u), odd = unitsIn(o).filter((u) => !form(u)), lack = unitsIn(o).filter((u) => form(u) && !known?.has(u));
+  if (odd?.length) err(`units in the rights of ${t}: ${few(odd)} - an id is "G-<group id>", "P-<user id>" or "D-<department id>"; with one of another form the apply ignores the whole rights line without a word (§8 "Unit lines")`);
+  if (lack?.length) err(`units in the rights of ${t}: ${few(lack)} - no unit line (ExportStructInstanceDto), the apply drops them from the right without a word (§8 "Unit lines")`);
+}
+const origin = (r) => it(r?.sources).map((x) => x?.sourceType), fresh = unitLines?.filter((r) => !origin(r).some((x) => /^(ACCESS_RIGHTS|SETTINGS)$/.test(x)));
+const bald = fresh?.filter((r) => !origin(r).length).map((r) => r?.compositeId), side = fresh?.filter((r) => origin(r).length).map((r) => r?.compositeId);
+if (bald?.length) err(`unit lines ${few(bald)}: no sources - the apply writes them as NEW records over the living users / groups, and a rollback deletes those; "sources":[{"sourceType":"ACCESS_RIGHTS"}] (§8 "Unit lines")`);
+if (side?.length) err(`REMINDER unit lines ${few(side)}: only SCRIPT / DEFAULT_VALUE in sources - in the company they came from the apply writes over the living user / group and a rollback deletes it: add {"sourceType":"ACCESS_RIGHTS"} beside them (§8 "Unit lines")`);
+// a package of rights (§7): a line the stand cannot read or place is skipped, and the right it stood for is taken away
+const slices = of("HolderAccessSliceDto");
+const ANCHOR = new Map([["BO", ["boCode"]], ["FIELD", ["boCode", "fieldCode"]], ["TAB", ["boCode", "fieldCode", "tabCode"]], ["REPORT", ["entityCode"]], ["MENU", ["entityCode"]]]);
+for (const p of slices) {
+  const t = `right ${p?.rowId}`, want = p?.holderType === "PERSON" ? "EMAIL" : "NAME", w = (ANCHOR?.get(p?.placeKind) ?? []).filter((k) => !p?.[k]).map((k) => `no ${k}`);
+  id(t, p?.rowId);
+  if (p?.placeKind == null) fatal(`${t}: no placeKind - the analysis of the whole archive fails (§7)`);
+  if (p?.accessType == null) w?.push(`no accessType`);
+  if (p?.holderType == null) w?.push(`no holderType`);
+  if (p?.holderKeyKind !== want && p?.holderKeyKind !== "EXTERNAL_ID") w?.push(`holderKeyKind ${p?.holderKeyKind}, not ${want}`);
+  if (!p?.holderKey) w?.push("no holderKey");
+  if (w?.length) err(`${t}: ${w?.join("; ")} - the stand skips the line, and its holder loses that right (§7)`);
+}
+if (slices?.length) err(`REMINDER package of rights of ${few(slices?.map((p) => p?.holderKey))}: applied as it is it takes away every right these holders have ANYWHERE in the company and the package does not list: list all they must keep, or tell the user to choose "Только добавление" for every object on the import screen (§7)`);
 if (bos?.length > 6 && groups?.length < 2) err(`${bos?.length} BOs in one group — 2–4 groups by theme (0.2 step 1)`);
 const NOT_DYN = /^(BUTTON|IFRAME|CAPTCHA|SIGNATURE|CURRENT_.*|CREATED_.*|LAST_MODIFIED_.*|OPEN_COUNT|PARTICIPANTS)$/;
 const SYS = { BO_DICTIONARY: [["code", "INPUT_TEXT", "0.5b"], ["label", "INPUT_TEXT_LANG", "0.5b"]], BO_PROCESS: [["PROCESS_STATUS", "BO", "0.18"]] };
@@ -1675,13 +1798,10 @@ for (const bo of bos) {
   id(b, bo?.oldId);
   const miss = BOK.filter((k) => !has(bo, k) && !(k === "instanceViewType" && cat === "BO_PANEL") && !(k === "boGroupOldId" && BUILT.has(b)));
   if (miss?.length) err(`${b}: keys missing — ${miss?.join(", ")}; ship every key of 0.4 (0.9 rule 6)`);
-  if (!/^BO(_DICTIONARY|_PANEL|_COMPOSITE|_PROCESS)?$/.test(cat)) fatal(`${b}: category ${cat} — BO, BO_DICTIONARY, BO_PANEL, BO_COMPOSITE or BO_PROCESS (0.17)`);
+  if (cat == null) fatal(`${b}: no category — BO, BO_DICTIONARY, BO_PANEL, BO_COMPOSITE or BO_PROCESS (0.17)`);
   if (BUILT.has(b) && bo?.kind !== BUILT.get(b)) fatal(`${b}: a built-in BO's code — its line must carry "kind": "${BUILT.get(b)}": without kind the import erases the BO's kind and breaks the company, a BO of your own with this code dies «Несоответствие типов объектов» (§6 «Built-in BOs»)`);
   if (BUILT.has(b) && has(bo, "boGroupOldId")) err(`${b}: a built-in BO sits in no group — no boGroupOldId on its line (§6 «Built-in BOs»)`);
   if (typeof bo?.name?.rus !== "string") err(`${b}: name is not {"rus": "…"} (0.4)`);
-  for (const k of ["bos", "printForms", "dictionaryFields"]) if (has(bo, k) && !Array.isArray(bo?.[k])) err(`${b}.${k}: must be a list [] (0.9 rule 5)`);
-  for (const k of ["name", "recordName", "staticValue", "boTabs", "dynamicFields", "nativeFields", "kanbanCardTemplates", "timelineTemplates", "calendarCardTemplates", ...W])
-    if (has(bo, k) && (!bo?.[k] || typeof bo?.[k] !== "object" || Array.isArray(bo?.[k]))) err(`${b}.${k}: must be an object {}, not ${JSON.stringify(bo?.[k])} — the stand drops the whole BO (0.9 rule 5)`);
   if (!BUILT.has(b) && !groups?.some((g) => g?.oldId === bo?.boGroupOldId)) fatal(`${b}: boGroupOldId names no group line (0.7)`);
   const tabView = (p) => acc?.find((a) => a?.boCode === b)?.fieldAccessStructMap?.[p?.tabGroupCode]?.tabAccessStructMap?.[p?.tabCode]?.view; // §7
   for (const [c, t] of all(bo?.kanbanCardTemplates)) {
@@ -1755,7 +1875,7 @@ for (const bo of bos) {
     if (!CODE.test(k)) fatal(`${t}: field code — at most 30 of A-Za-z0-9_ (0.9 rule 7)`);
     id(t, f?.newId);
     if (NOT_DYN.test(ty)) fatal(`${t}: ${ty} is a widget or system field — its own map (0.9 rule 13)`);
-    else if (!TYPES.test(ty)) fatal(`${t}: type ${ty} is not a field type (§3 «Field types»)`);
+    else if (ty == null) fatal(`${t}: no type (§3 «Field types»)`);
     const skip = cat === "BO_COMPOSITE" ? /^(gridPosition|removeType)$/ : cat === "BO_PROCESS" && k === "PROCESS_STATUS" ? /^(removeType|inMigrationTimezoneMinutes)$/ : /^$/;
     const ms = FK.filter((x) => !has(f, x) && !skip?.test(x)).join(", ");
     if (ms) lack?.set(ms, [...(lack?.get(ms) ?? []), k]);
@@ -1830,7 +1950,7 @@ for (const bo of bos) {
       if (tp?.tabGroupCode && !(df?.[tp?.tabGroupCode]?.type === "TAB_GROUP" && df?.[tp?.tabGroupCode].fieldTabs?.[tp?.tabCode])) err(`${t}: tabCodePath ${tp?.tabGroupCode}.${tp?.tabCode} names no tab of a TAB_GROUP of ${b} (0.5)`);
       if (!f?.gridPosition && !(cat === "BO_PROCESS" && k === "PROCESS_STATUS" && !tp?.tabGroupCode)) err(`${t}: no gridPosition (0.8)`);
     }
-    if (!isRef(f)) { if (Object.keys(f?.linkedCoSettings ?? {}).length || f?.copyFromFieldCode) err(`${t}: linkedCoSettings / copyFromFieldCode on a ${ty} — BO / CO fields only (§3)`); continue; }
+    if (!isRef(f)) { if (Object.keys(f?.linkedCoSettings ?? {}).length || f?.copyFromFieldCode || f?.restrictValuesFromFieldCode) err(`${t}: linkedCoSettings / copyFromFieldCode / restrictValuesFromFieldCode on a ${ty} — BO / CO fields only (§3)`); continue; }
     if (!bi?.code) err(`${t}: no boRefStruct.boInfo.code (0.5a)`);
     if (k !== "PROCESS_STATUS" && bi?.boCategory === "BO_DICTIONARY") err(`${t}: dictionary ${bi?.code} as a BO reference draws a «Выберите» link — DROPDOWN_SINGLE FROM_BO (0.5)`);
     if (f?.oldRefBoId ? !ID.test(f?.oldRefBoId) : !["Person", "Department", "PersonGroup"].includes(bi?.code))
@@ -1856,6 +1976,8 @@ for (const bo of bos) {
     }
     const src = df?.[f?.copyFromFieldCode], lc = f?.linkedCoSettings;
     if (f?.copyFromFieldCode && (src?.type !== ty || src?.viewType !== f?.viewType)) err(`${t}: copyFromFieldCode ${f?.copyFromFieldCode} — a field of ${b} of the same type and viewType (§3)`);
+    const rv = f?.restrictValuesFromFieldCode, rf = df?.[rv];
+    if (rv && (rv === k || ty !== "BO" || rf?.type !== "BO" || rf?.boRefStruct?.boInfo?.code !== bi?.code)) err(`${t}: restrictValuesFromFieldCode ${rv} — another BO field of ${b}, both BO (not CO) and on the same BO; else the picker offers nothing, and an unknown code is dropped (§3)`);
     if (ty === "BO" && Object.keys(lc ?? {}).length) err(`${t}: linkedCoSettings on a BO field — CO only (§3)`);
     if (ty === "CO" && Array.isArray(lc)) err(`${t}: linkedCoSettings is keyed by source BO code, not a list (§3)`);
     else if (ty === "CO") for (const [sc, s] of all(lc)) {
@@ -1877,6 +1999,10 @@ for (const m of menu) {
   const par = menu?.find((x) => x?.menuItemCode === m?.parentMenuItemCode), bf = m?.bracketFilter, bp = m?.boPages ?? {};
   if (par && par?.menuItemType !== "GROUP") err(`${t}: parent ${par?.menuItemCode} is a ${par?.menuItemType} line, not a GROUP (0.5d)`);
   if (!grp && bf && (bf?.boCode !== m?.boCode || bf?.type !== "MENU_ITEM" || Array.isArray(bf?.brackets))) err(`${t}: bracketFilter — {"boCode": "${m?.boCode}", "type": "MENU_ITEM", "brackets": {}} (0.5d)`);
+  const lock = m?.chosenAccessRight === true, shut = m?.accessGroup?.view?.denyAll === true;
+  if (shut && grp) err(`${t}: accessGroup on a GROUP line - the stand ignores it: close the group there after the import, each item in it by its own line (§5e)`);
+  else if (shut && !lock) err(`${t}: accessGroup closes the view and chosenAccessRight is not true - the apply opens the item to EVERYONE: "chosenAccessRight": true (§5e)`);
+  else if (lock && !m?.accessGroup) err(`REMINDER ${t}: chosenAccessRight true without accessGroup${grp ? " (the rights of a GROUP do not travel)" : ""} - an item on the stand keeps its viewers, a new one is open to everyone: close it there after the import, or name it in the report (§5e)`);
   if (!grp && m?.boPages) {
     const ms = PAGES.filter((k) => !has(bp, k)), on = PAGES.filter((k) => /^is/.test(k) && bp?.[k]).map((k) => bp?.[k?.slice(2).replace(/Enabled$/, "Index").replace(/^./, (c) => c?.toLowerCase())]);
     if (ms?.length) err(`${t}: boPages keys missing — ${ms?.join(", ")} (0.5d)`);
@@ -1886,7 +2012,7 @@ for (const m of menu) {
   if (/^(bo-g-draggable|man-with-company|bo-d-draggable)$/.test(m?.iconName)) DEF_ICON.push(m?.menuItemCode);
   for (const k of MENU) if (!has(m, k)) err(`${t}: key ${k} missing (0.5d)`);
   for (const k of ["oldId", "newId", "id", "boId", "parentId"]) if (has(m, k)) err(`${t}: carries ${k} — name by code (0.9 rule 14)`);
-  for (const k of grp ? ["boPages", "bracketFilter"] : ["boCode", "boName", "boPages", "bracketFilter"])
+  for (const k of grp ? ["boPages", "bracketFilter"] : ["boCode", "boName", "boPages"])
     if (has(m, k) === grp) err(`${t}: ${grp ? "a GROUP line carries" : "a BO line needs"} ${k} (0.9 rule 14)`);
   if (kf && bo && !(bo?.dynamicFields?.[kf]?.type === "DROPDOWN_SINGLE" && bo?.kanbanCardTemplates?.[kf]))
     err(`${t}: kanbanFieldCode ${kf} is no DROPDOWN_SINGLE of ${bo?.code} with a card template (0.9 rule 14)`);
@@ -1908,6 +2034,8 @@ else for (const m of menu) {
 }
 for (const sib of Object.values(by(menu?.filter((m) => m?.menuItemType !== "GROUP"), (m) => m?.parentMenuItemCode ?? "")))
   for (const [ic, ms] of icon(sib)) if (ms?.length >= 3) err(`menu ${ms?.map((m) => m?.menuItemCode).join(", ")}: ${ms?.length} siblings with icon ${ic} — each by what it lists (0.5d)`);
+if (of("ReportStructDto").length || of("ReportGroupStructDto").length) typeof lintReports === "function" ? lintReports({ of, bos, acc, err, few, it, has, all, vals, isRef, ID, TYPES, SRC })
+  : err(`report lines not checked - put the function lintReports of 0.10b beside this one (0.10b)`);
 const CELL = {}; // the table «Cell of each type» of 0.8: kind → rows, place in a row, width, min px
 for (const l of (String(doc ?? "").split("\n### 0.8 ")[1]?.split("\n### ")[0] ?? "").split("\n")) {
   const c = l?.split("|").map((s) => s?.trim()), r = /^(≥ )?(\d+)$/.exec(c?.[3] ?? ""), m = /^(\d+) \+ (\d+)·n, n = `([^`]+)`/.exec(c?.[2] ?? "");
@@ -2034,6 +2162,13 @@ for (const pv of PV) {
       if (t === "Form" && fc?.type !== "BO") err(`${pc}: Form ${fid} fieldCode ${f?.fieldCode} — a BO-reference field of the process (0.18)`);
       if (t === "Timer" && !(/^(FULL_DATE|DATE)$/.test(fc?.type) && f?.archetype === "DYNAMIC")) err(`${pc}: Timer ${fid} — fieldCode a date field of the process, archetype DYNAMIC (0.18)`);
     }
+    for (const [k, r] of all(v?.runWayMap)) {
+      const q = r?.schedule, d = q?.daysOfWeek, w = `${pc}: run way ${k}`;
+      if (!q || typeof q !== "object") continue;
+      if (!Array.isArray(d)) for (const x of Object.keys(d ?? {})) if (!/^(MON|TUES|WEDNES|THURS|FRI|SATUR|SUN)DAY$/.test(x)) err(`${w}: daysOfWeek ${x}, not MONDAY … SUNDAY - the start settings of that version never open, HTTP 500 (§5c)`, [pv]);
+      for (const [s, p, z] of [["specialStartTimeFormat", "startTime", (x) => x?.slice(11, 16)], ["specialStartRepeatTimeFormat", "startRepeatTime", (x) => x?.slice(0, 10).replace(/-/g, ".")], ["specialEndRepeatTimeFormat", "endRepeatTime", (x) => x?.slice(0, 10).replace(/-/g, ".")]])
+        if (typeof q?.[s] === "string" && typeof q?.[p] === "string" && q?.[s] !== z(q?.[p])) err(`${w}: ${s} ${q?.[s]} is not the ${p} ${q?.[p]} and wins over it - drop the special… key (§5c)`, [pv]);
+    }
     if (!all(v?.arrows).length) err(`${pc}: no arrows (0.18)`);
     for (const c of it(v?.scriptsDefIds)) {
       const s = defs?.find((x) => x?.compositeId === c);
@@ -2147,33 +2282,41 @@ if (asks && !of("ScriptDefStructDto").length && !of("BoProcessVersionsStructDto"
 if (DEF_ICON.length) err(`REMINDER menu ${DEF_ICON.join(", ")}: the generic default icon — only when the user asked for no icons; else an icon by meaning (0.5d)`);
 if (DV.length) err(`REMINDER defaultValue of ${DV.join(", ")} is no option's newOptionId: right only when the line goes back onto the SAME BO it was exported from; else the newOptionId of the option it meant (§3)`);
 if (NAME.length) err(`REMINDER ${NAME.length} code(s) off the naming convention — ${NAME.slice(0, 8).join("; ")}${NAME.length > 8 ? "; …" : ""}: rename a new code, or say in the report the code is already on the stand — a stand code is never renamed (0.6a)`);
-const MAP = /^(dynamicFields|nativeFields|fieldRefs|fieldMap|fieldTabs|fieldScripts|fieldAccessStructMap|tabAccessStructMap|boTabs|options|kanbanFields|kanbanCardTemplates|timelineTemplates|calendarCardTemplates|columns|signatures|buttons|iframes|captcha|currentDates|currentUser|groupingInfo|gantTableLocations|linkedCoSettings|questionnaires|progressSteps|blocks|expressions|args|argExprIds|branches|brackets|dynamicFilters|nativeFilters|fromFields|fromFieldCodes|fieldCodes|massFieldCodes|printFormCodes|massPrintFormCodes|figureStructs|arrows|processVersions|more|runWayMap|fieldValues|changeVariantSet|defaultValueMap)$/;
+const MAP = /^(dynamicFields|nativeFields|fieldRefs|fieldMap|fieldTabs|fieldScripts|fieldAccessStructMap|tabAccessStructMap|boTabs|options|kanbanFields|kanbanCardTemplates|timelineTemplates|calendarCardTemplates|columns|signatures|buttons|iframes|captcha|currentDates|currentUser|groupingInfo|gantTableLocations|linkedCoSettings|questionnaires|progressSteps|blocks|expressions|args|argExprIds|branches|brackets|dynamicFilters|nativeFilters|fromFields|fromFieldCodes|fieldCodes|massFieldCodes|printFormCodes|massPrintFormCodes|figureStructs|arrows|processVersions|more|runWayMap|fieldValues|changeVariantSet|defaultValueMap|reportColumns|numericTotalList|grouping|daysOfWeek|parentTreeIds)$/;
+const isMap = (c, p) => MAP.test(p) || (c === "ScriptDefStructDto" && p === "params"), KP = new Map(), SK = new Set(); // KP = 0.4b: "<DtoClass> <place>" → its keys, each with the mark of its kind; SK = "<DtoClass> <place> <key>" of the source export: what the stand wrote is no invention
+for (const l of (String(doc ?? "").match(/### 0\.4b[\s\S]*?```text\n([\s\S]*?)```/)?.[1] ?? "").split("\n")) { const m = l?.match(/^(\S+) (\S+): (.+)$/); if (m) for (const p of m?.[2].split("|")) KP.set(`${m?.[1]} ${p === "(top)" ? "" : p}`, new Map(m?.[3].split(" ").map((x) => /^(@?\w+)(.*)$/.exec(x)?.slice(1)))); }
+const spot = (c, p, up) => `${c} ${isMap(c, up) ? `${up}.*` : p}`, listed = new Set([...KP.values()].flatMap((x) => [...x.keys()]));
+const learn = (o, c, p, up) => {
+  if (Array.isArray(o)) return o?.forEach((x) => learn(x, c, p, up));
+  if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) { SK.add(`${spot(c, p, up)} ${k}`); learn(v, c, k, p); }
+};
+SRC.forEach((o) => learn(o, cls(o), "", ""));
 const named = new Map(), invented = new Map(); // a key this document names as "key" or `key`; the others with where they sit
-const keyOk = (k) => named?.get(k) ?? named?.set(k, String(doc ?? "").includes(`"${k}"`) || String(doc ?? "").includes("`" + k + "`")).get(k);
-const walk = (o, at, p, up) => { // p = the key holding o, up = the key above it; the keys of a MAP (codes, ids) are data, so are those of a calendar card zone
-  if (Array.isArray(o)) return o?.forEach((x) => walk(x, at, p, up));
+const keyOk = (k) => named?.get(k) ?? named?.set(k, listed.has(k) || String(doc ?? "").includes(`"${k}"`) || String(doc ?? "").includes("`" + k + "`")).get(k);
+const walk = (o, at, p, up, c) => { // p = the key holding o, up = the key above it; the keys of a MAP (codes, ids) are data, so are those of a calendar card zone
+  if (Array.isArray(o)) return o?.forEach((x) => walk(x, at, p, up, c));
   if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) {
-    if (!MAP.test(p) && up !== "massPrintFormCodes" && up !== "calendarCardTemplates" && !ID.test(k) && !keyOk(k)) invented?.set(k, [...(invented?.get(k) ?? []), `${at}${p ? "." + p : ""}`]);
-    walk(v, at, k, p);
+    if (!MAP.test(p) && up !== "massPrintFormCodes" && up !== "calendarCardTemplates" && !ID.test(k) && !keyOk(k) && !SK.has(`${spot(c, p, up)} ${k}`)) invented?.set(k, [...(invented?.get(k) ?? []), `${at}${p ? "." + p : ""}`]);
+    walk(v, at, k, p, c);
   }
 };
-if (doc) L.forEach((o, i) => walk(o, o?.code ?? o?.menuItemCode ?? o?.ownerBoInfo?.code ?? o?.compositeId ?? `line ${i + 1}`, "", ""));
+if (doc) L.forEach((o, i) => walk(o, o?.code ?? o?.menuItemCode ?? o?.ownerBoInfo?.code ?? o?.compositeId ?? `line ${i + 1}`, "", "", cls(o)));
 for (const [k, at] of invented) err(`${[...new Set(at)].slice(0, 3).join(", ")}: key "${k}" is not in this document — invented, the importer drops it silently or fails; find the setting by meaning or write no key and say so (0.4a)`);
-const KP = new Map(), wrong = new Map(); // 0.4b: "<DtoClass> <place>" → the keys that sit there
-for (const l of (String(doc ?? "").match(/### 0\.4b[\s\S]*?```text\n([\s\S]*?)```/)?.[1] ?? "").split("\n")) { const m = l?.match(/^(\S+) (\S+): (.+)$/); if (m) for (const p of m?.[2].split("|")) KP.set(`${m?.[1]} ${p === "(top)" ? "" : p}`, new Set(m?.[3].split(" "))); }
+const wrong = new Map();
 const place = (o, c, p, at) => { // p = the place of o: the key holding it, "<map>.*" for a member of a map; an unknown place is not checked
   if (Array.isArray(o)) return o?.forEach((x) => place(x, c, p, at));
   if (!o || typeof o !== "object" || p === "massPrintFormCodes.*") return;
-  if (!p?.endsWith(".*") && (MAP.test(p) || (c === "ScriptDefStructDto" && p === "params"))) return Object.values(o).forEach((v) => place(v, c, `${p}.*`, at));
+  if (!p?.endsWith(".*") && isMap(c, p)) return Object.values(o).forEach((v) => place(v, c, `${p}.*`, at));
   const here = KP.get(`${c} ${p}`);
   for (const [k, v] of Object.entries(o)) {
-    if (here && !here?.has(k) && keyOk(k)) { const w = `${k}|${c} ${p || "(top)"}`; wrong?.set(w, [...(wrong?.get(w) ?? []), at]); }
+    if (here && !here?.has(k) && keyOk(k) && !SK.has(`${c} ${p} ${k}`)) { const w = `${k}|${c} ${p || "(top)"}`; wrong?.set(w, [...(wrong?.get(w) ?? []), at]); }
     place(v, c, k, at);
   }
 };
 if (KP.size) L.forEach((o, i) => place(o, cls(o), "", o?.code ?? o?.menuItemCode ?? o?.ownerBoInfo?.code ?? o?.compositeId ?? `line ${i + 1}`));
 for (const [w, at] of wrong) { const [k, cp] = w?.split("|"), there = [...KP].filter(([, s]) => s?.has(k)).map(([p]) => p?.endsWith(" ") ? `${p}(top)` : p);
   err(`${[...new Set(at)].slice(0, 3).join(", ")}: key "${k}" in ${cp} — it sits in ${there?.slice(0, 3).join(", ") || "no place of 0.4b"}${there?.length > 3 ? ", …" : ""}; the importer drops it there without a word (0.4b)`); }
+if (KP.size) typeof lintKinds === "function" ? lintKinds({ L, KP, SRC, doc, cls, err }) : err(`kinds of the values not checked - put the function lintKinds of 0.10c beside this one (0.10c)`);
 const XSS_EV = "abort activate afterprint afterupdate animationcancel animationend animationiteration animationstart auxclick beforeactivate beforecopy beforecut beforedeactivate beforeeditfocus beforeinput beforematch beforepaste beforeprint beforetoggle beforeunload beforeupdate begin blur bounce cancel canplay canplaythrough cellchange change click close compositionend compositionstart compositionupdate contextlost contextmenu contextrestored controlselect copy cuechange cut dataavailable datasetchanged datasetcomplete dblclick deactivate devicemotion deviceorientation deviceorientationabsolute drag dragend dragenter dragexit dragleave dragover dragstart drop durationchange emptied end ended error errorupdate filterchange finish focus focusin focusout formdata fullscreenchange fullscreenerror gesturechange gestureend gesturestart gotpointercapture hashchange help input invalid keydown keypress keyup languagechange layoutcomplete load loadeddata loadedmetadata loadend loadstart losecapture lostpointercapture message messageerror mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup mousewheel move moveend movestart offline online orientationchange pagehide pagereveal pageshow pageswap paste pause play playing pointercancel pointerdown pointerenter pointerleave pointerlockchange pointerlockerror pointermove pointerout pointerover pointerrawupdate pointerup popstate progress propertychange ratechange readystatechange rejectionhandled repeat reset resize resizeend resizestart rowenter rowexit rowsdelete rowsinserted scroll scrollend search securitypolicyviolation seeked seeking select selectionchange selectstart show slotchange stalled start stop storage submit suspend timeupdate toggle touchcancel touchend touchmove touchstart transitioncancel transitionend transitionrun transitionstart unhandledrejection unload visibilitychange volumechange waiting webkitanimationend webkitanimationiteration webkitanimationstart webkittransitionend wheel zoom".split(" "); // DOM event names, the open HTML/DOM vocabulary with the legacy ones: on<name> anywhere in a string is refused (§4 «Sections»)
 const XW = "[ \\t\\n\\x0B\\f\\r]*"; // ASCII whitespace, the same in every engine
 const XSS = [["the word script inside markup", "<[\\s\\S]*?script[\\s\\S]*?>"], ["javascript: or vbscript:", "(?:java|vb)script:"], ["a backslash inside a tag", "<[^>]*\\\\[^>]*>"],
@@ -2191,29 +2334,46 @@ for (const bo of bos) for (const [at, vs] of [[`${bo?.code}`, all(bo).filter(([k
 }
 if (source) { // the export this file amends (0.7 case 1): a line on a BO header, field, widget, script or process it carries byte-for-byte is left as exported; FATAL lines always stay
   const canon = (v) => Array.isArray(v) ? `[${v?.map(canon)}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + canon(v?.[k]))}}` : JSON.stringify(v);
-  const S = new Map(), had = new Set(); String(source).trimEnd().split("\n").forEach((l) => { try { const o = JSON.parse(l); had?.add(canon(o)); if (cls(o) === "BoStructDto") S.set(o?.code, o); } catch {} });
+  const S = new Map(of("BoStructDto", SRC).map((o) => [o?.code, o])), had = new Set(SRC.map(canon)), SA = of("AccessStructDto", SRC), SM = of("MenuItemStructDto", SRC);
   const idem = (o) => !!o && had?.has(canon(o)), head = (b) => canon(Object.fromEntries(all(b).filter(([k]) => k !== "dynamicFields" && k !== "nativeFields" && !W.includes(k))));
   const get = (b, seg) => { const [a, c] = seg?.split("."); return W.includes(a) ? b?.[a]?.[c] : b?.dynamicFields?.[a] ?? vals(b?.dynamicFields).find((x) => x?.code === a) ?? b?.nativeFields?.[a] ?? W.map((w) => b?.[w]?.[a]).find(Boolean); };
   const same = (b, s, seg) => get(b, seg) != null && canon(get(b, seg)) === canon(get(s, seg)), kept = [], carried = [];
+  const still = (x) => { // an archive line, or [a BO's code, a field's code]: as the export has it? A BO line this file leaves out changes nothing
+    if (!Array.isArray(x)) return idem(x);
+    const b = bos?.find((o) => o?.code === x?.[0]), s = S.get(x?.[0]);
+    return !b || !!s && canon(b?.dynamicFields?.[x?.[1]]) === canon(s?.dynamicFields?.[x?.[1]]);
+  };
   const whole = bos?.every((x) => S.has(x?.code) && head(x) === head(S.get(x?.code))), asked = out?.filter((r) => /^REMINDER .* (looks computed|looks like an approval)/.test(r)).map((r) => /^REMINDER ([A-Za-z0-9_]+)\.(\w+)/.exec(r));
   for (const l of out) {
     const m = /^([A-Za-z0-9_]+)(?:\.([^:]+)| (arrow|tab) [^:]*)?: /.exec(l), sc = /^(script|rights of) (\S+): /.exec(l), b = m && bos?.find((x) => x?.code === m?.[1]), s = m && S.get(m?.[1]);
     const segs = m?.[2]?.replace(/ «[^»]*»$/, "").split(", ") ?? [], y = segs?.length && get(b, segs?.[0])?.gridPosition?.y;
     const ty = /^REMINDER ([A-Za-z0-9_]+)\.([A-Za-z0-9_]+) .*\(0\.5 «Field type by meaning»\)$/.exec(l); // a field type line: that field carried
     const form = (keep) => [...all(b?.dynamicFields), ...W.flatMap((w) => all(b?.[w]).map(([c, x]) => [`${w}.${c}`, x]))].filter(([, f]) => keep(f)).every(([g]) => same(b, s, g));
-    let as = ty ? S.has(ty?.[1]) && same(bos?.find((x) => x?.code === ty?.[1]), S.get(ty?.[1]), ty?.[2]) : sc ? idem(sc?.[1] === "script" ? defs?.find((d) => d?.compositeId === sc?.[2]) : acc?.find((a) => a?.boCode === sc?.[2])) : /^\d+ BOs in one group/.test(l) ? whole // the grouping of a file that only carries BOs
+    let as = ON.has(l) ? ON.get(l).every(still) : ty ? S.has(ty?.[1]) && same(bos?.find((x) => x?.code === ty?.[1]), S.get(ty?.[1]), ty?.[2]) : sc ? idem(sc?.[1] === "script" ? defs?.find((d) => d?.compositeId === sc?.[2]) : acc?.find((a) => a?.boCode === sc?.[2])) : /^\d+ BOs in one group/.test(l) ? whole // the grouping of a file that only carries BOs
       : /^\d+ fields look computed/.test(l) ? asked?.every((r) => r && S.has(r?.[1]) && same(bos?.find((x) => x?.code === r?.[1]), S.get(r?.[1]), r?.[2])) : !!(b && s) && (/\(0\.18\)/.test(l) ? idem(PV.find((p) => p?.oldId === b?.oldId)) // a process line: the whole process carried
       : m?.[3] === "tab" ? form(() => true) : segs?.length ? segs?.every((g) => same(b, s, g)) : head(b) === head(s) && (!/\(0\.8\)/.test(l) || form(() => true))); // a form-wide line needs the whole form carried
     if (as && /: (row y|x \d+ leaves|shares row y)/.test(l)) as = form((f) => f?.gridPosition?.y === y); // a row line: its neighbours too
     if (as && /: y \d+, expected/.test(l)) as = form((f) => f?.gridPosition?.y <= y); // a stack line: every field above
-    (as ? carried : kept).push(as ? ty ? `${ty?.[1]}.${ty?.[2]}` : (sc?.[0] ?? m?.[0] ?? l?.split(": ")[0] + ": ").slice(0, -2) : l);
+    (as ? carried : kept).push(as ? ty ? `${ty?.[1]}.${ty?.[2]}` : (sc?.[0] ?? m?.[0] ?? l?.replace(/^REMINDER /, "").split(": ")[0] + ": ").slice(0, -2) : l);
   }
   out?.splice(0, out?.length, ...kept);
   if (carried?.length) err(`REMINDER ${carried?.length} line(s) on what the source export carries unchanged — ${[...new Set(carried)].slice(0, 8).join(", ")}${carried?.length > 8 ? ", …" : ""}: left as exported; fix one only when the user asked to change it (0.10)`);
+  for (const a of SA) for (const [k, v] of all(a?.fieldAccessStructMap)) for (const [c, r] of all(v?.tabAccessStructMap))
+    if (r?.view?.denyAll === true && bos?.find((b) => b?.code === a?.boCode)?.dynamicFields?.[k]?.fieldTabs?.[c] && !acc?.find((x) => x?.boCode === a?.boCode)?.fieldAccessStructMap?.[k]?.tabAccessStructMap?.[c])
+      err(`rights of ${a?.boCode}: tab ${k}.${c} is closed in the export and has no rule here - the apply opens it to EVERYONE, and no rollback closes it; carry the export's rule, an opening the user asked for is written out as "denyAll": false (§8)`);
+  for (const m of SM) { // a group exports its lock without the viewers
+    const grp = m?.menuItemType === "GROUP", shut = m?.chosenAccessRight === true && (grp || m?.accessGroup?.view?.denyAll === true);
+    if (shut && menu?.some((x) => x?.menuItemCode === m?.menuItemCode && x?.chosenAccessRight !== true && x?.accessGroup?.view?.denyAll == null))
+      err(`menu ${m?.menuItemCode}: chosenAccessRight is true in the export and not here - the apply opens the item to EVERYONE${grp ? ", and no rollback closes a group" : ""}; carry the export's line, an opening the user asked for is written out as "chosenAccessRight": false, "accessGroup": {"view": {"denyAll": false}} (§5e)`);
+  }
 }
 return out?.length ? out?.join("\n") : "form lint: OK";
 }
 ```
+
+The checks the lint cannot do, and what the report says → 0.10a. The lint of report lines → 0.10b, of value kinds → 0.10c.
+
+### 0.10a The checks the lint cannot do, and the report
 
 - [ ] **What the lint checks is not repeated here — its output is the proof**; the function itself is the list.
       `tools/validate-archive.bun.ts`, if present, runs this same lint and grades its lines.
@@ -2299,6 +2459,146 @@ return out?.length ? out?.join("\n") : "form lint: OK";
 - **The steps after the import**: import the archive — analysis first, then apply (0.11 «What the user does with it»), load the initial records
   by xlsx (Part III), set the rights on the stand if no group ids were given (0.2d).
 
+
+### 0.10b The form lint of report lines
+
+`lintArchive` of 0.10 calls this function when the archive holds `ReportStructDto` or `ReportGroupStructDto` lines: put
+both into one script. An archive without reports does not need it. The rules are those of §1 "Reports".
+
+- The import names none of these defects, its analysis and its log look clean: a line of this lint is the only sign.
+- The fields a report shows are checked against the BO lines of the same archive. A BO that is not in it stands in the line
+  `REMINDER reports`: check its field codes and types on the stand.
+
+```js
+function lintReports({ of, bos, acc, err, few, it, has, all, vals, isRef, ID, TYPES, SRC }) { // report lines (§1 "Reports"); the helpers are those of lintArchive, which calls it; the second argument of err = what the line is about, for its fold against the source
+const reps = of("ReportStructDto"), groups = of("ReportGroupStructDto"), low = (s) => String(s ?? "").trim().toLowerCase(), yes = (v) => v === true || v === "true";
+const parsed = (v) => { try { return typeof v === "string" ? JSON.parse(v) : null; } catch { return null; } };
+const COLT = /^(INPUT_(TEXT|PHONE|EMAIL|NUMBER|TEXT_LANG)|TEXTAREA(_LANG)?|TIME|FULL_DATE|YEAR(_AND_MONTH)?|DATE|PERIOD(_TIME)?|CHECKBOX|DROPDOWN_SINGLE|RADIO_BUTTON_GROUP|GEO_POINT|LINK)$/; // what may be a column
+const TEXT = /^(INPUT_(TEXT|PHONE|EMAIL)|TEXTAREA)$/, NUM = /^(TOTAL|(AVERAGE|MAX|MIN)_VALUE)$/; // totalGroupType of a number only
+for (const g of groups) if (!yes(g?.isGeneral) && g?.groupKey !== low(g?.name)) err(`report group «${g?.name}»: groupKey "${g?.groupKey}", must be "${low(g?.name)}" (§1 "Reports")`, [g]);
+for (const r of reps) {
+  const t = `report ${r?.reportCode}`, none = new Map(), dead = new Map(), odd = new Map(); // a defect → its columns: no report at all / a report that never opens / other than asked
+  const put = (m, s, k) => m.set(s, [...(m.get(s) ?? []), ...(k === undefined ? [] : [k])]);
+  const cs = all(r?.reportColumns).map(([k, c]) => [c?.code ?? k, c]), on = [...reps.filter((x) => x?.reportCode === r?.reportCode), ...cs.flatMap(([, c]) => [[c?.boCode, c?.attribute?.fieldCode], String(c?.linkWithParentBo ?? "").split("__del__")])];
+  const say = (m, s) => m.size && err(`${t}: ${[...m].map(([d, ks]) => ks.length ? `column ${few(ks)}: ${d}` : d).join("; ")}${s} (§1 "Reports")`, on);
+  const main = cs.filter(([, c]) => yes(c?.mainColumn)), top = main[0]?.[1]?.boCode;
+  const shown = cs.filter(([, c]) => yes(c?.actual) && yes(c?.showInTable)).map(([k]) => k), order = cs.map(([, c]) => c?.orderIndex).filter((x) => x != null).map(String);
+  for (const k of ["reportCode", "reportName"]) if (!r?.[k]) put(none, `no ${k}`);
+  if (reps.findLast((x) => x?.reportCode === r?.reportCode) !== r) put(none, "a later line has the same reportCode");
+  if (main.length !== 1) put(none, `${main.length} columns with mainColumn true, not one`);
+  if (cs.length && !shown.length) put(dead, "no column is shown");
+  if (new Set(order).size < order.length) put(odd, "equal orderIndex, any order of the columns");
+  for (const [k, c] of cs) {
+    const a = c?.attribute, b = c?.boCode, bo = bos?.find((x) => x?.code === b), f = bo?.dynamicFields?.[a?.fieldCode], ty = f?.type ?? a?.fieldType, fn = c?.totalGroupType;
+    const link = String(c?.linkWithParentBo ?? ""), [pb, pf] = link.split("__del__"), pfs = bos?.find((x) => x?.code === pb)?.dynamicFields;
+    for (const [w, x] of [["title", c?.title], ["boCode", b], ["attribute.fieldCode", a?.fieldCode]]) if (!x) put(none, `no ${w}`, k);
+    if (c?.columnType == null || /^(FORMULA|BUNDLE|NESTING)$/.test(c?.columnType)) put(none, `columnType ${c?.columnType}, not BO`, k);
+    if (a?.fieldType == null) put(dead, "no attribute.fieldType", k);
+    if (c?.orderIndex == null) put(dead, "no orderIndex", k);
+    for (const w of ["actual", "showInTable"]) if (c?.[w] == null) put(odd, `no ${w}, so it is left out`, k);
+    if (bo && a?.fieldCode && !f) put(dead, `${b} has no field ${a?.fieldCode} (a system field is no column)`, k);
+    else if (isRef({ type: ty })) put(dead, `a link is no column - take a field of the BO it leads to: its boCode, isNestedBo true, linkWithParentBo "${b}__del__${a?.fieldCode}"`, k);
+    else if (TYPES.test(ty) && !COLT.test(ty)) put(dead, `a ${ty} is no column`, k);
+    else if (f && TYPES.test(a?.fieldType) && a?.fieldType !== ty && !(TEXT.test(ty) && TEXT.test(a?.fieldType))) put(odd, `fieldType ${a?.fieldType}, the field is ${ty} - raw values or a report that never opens`, k);
+    if (yes(c?.isNestedBo) && !link) put(none, "isNestedBo without linkWithParentBo", k);
+    else if (!link && b && top && b !== top) put(dead, `a field of ${b} without isNestedBo and linkWithParentBo "<parent boCode>__del__<its link field>"`, k);
+    else if (link && !pf) put(dead, `linkWithParentBo "${link}" is not "<parent boCode>__del__<its link field>"`, k);
+    else if (link && pfs?.[pf] && !isRef(pfs?.[pf])) put(dead, `${pf} of ${pb} is no link`, k);
+    else if (link && pfs && !(pfs?.[pf]?.type === "CO" || pfs?.[pf]?.boRefStruct?.boInfo?.code === b)) put(odd, `${pf} of ${pb} is no link to ${b}, the stand may take another`, k);
+    if (NUM.test(fn) && ty && ty !== "INPUT_NUMBER") put(dead, `${fn} on a ${ty}, numbers only`, k);
+    for (const x of [c?.totalFilter, ...vals(c?.numericTotalList).map((y) => y?.filter)]) for (const d of it(parsed(x)?.brackets).flatMap((y) => it(y?.dynamicFilters)))
+      if (/^(INPUT_(TEXT|PHONE|EMAIL|TEXT_LANG)|TEXTAREA(_LANG)?|DROPDOWN_SINGLE|BO|CO)$/.test(d?.type)) put(dead, `a total with a ${d?.type} condition - number, date and checkbox only`, k);
+  }
+  const rf = r?.reportFilter, by = rf?.sortColumnCode, st = rf?.sortType, ps = rf?.parameters, q = parsed(ps);
+  if (by && !shown.includes(by)) put(dead, `sorted by ${by}, no shown column`);
+  else if (by && !st) put(odd, "sortColumnCode without sortType, not sorted");
+  if (ps && typeof ps === "string" && !has(q, "brackets")) put(odd, "reportFilter.parameters is no JSON text with brackets, not filtered");
+  if (q?.boId === "boId") put(odd, `"boId":"boId" in the filter, every later export leaves the report out - write "${top}"`);
+  for (const b of it(q?.brackets)) {
+    const ds = it(b?.dynamicFilters);
+    if (ds.length > 1 || it(b?.brackets).length) put(dead, "a filter bracket with two conditions or a bracket inside - one condition each, side by side");
+    for (const d of ds) {
+      const n = `filter condition ${d?.columnId ?? d?.label}`, w = d?.isEmptyValue === true ? "" : d?.type; // «is empty» takes no value
+      if (!d?.fieldId) put(dead, `${n} without fieldId`); else if (!ID.test(d?.fieldId)) put(odd, `${n}: fieldId ${d?.fieldId} is no field id, no rows`);
+      if (!d?.columnId) put(odd, `${n} without columnId, ignored`);
+      if (w === "INPUT_NUMBER" && (d?.numberFrom == null || d?.numberTo == null || d?.numberTo < d?.numberFrom)) put(odd, `${n} needs numberFrom ≤ numberTo, ignored`);
+      if (/^(FULL_)?DATE$/.test(w) && !d?.dateFrom) put(odd, `${n} without dateFrom, ignored`);
+      if (w === "DROPDOWN_SINGLE" && !ID.test(String(d?.value))) put(odd, `${n}: value ${d?.value} is no option id, no rows`);
+    }
+  }
+  if (!r?.groupKey) put(odd, "no groupKey, the report is in no list");
+  else if (r?.groupKey !== "GENERAL" && r?.groupKey !== low(r?.groupKey)) put(odd, `groupKey "${r?.groupKey}", must be "${low(r?.groupKey)}"`);
+  const half = !!r?.accessGroup !== yes(r?.hasAccessRights);
+  if (of("ReportStructDto", SRC).some((x) => x?.reportCode === r?.reportCode && yes(x?.hasAccessRights) && x?.accessGroup?.denyAll === true)) {
+    if (half || !r?.accessGroup) err(`REMINDER ${t}: closed in the export, the lock is not whole here - the report stays closed; an opening the user asked for is "hasAccessRights": true, "accessGroup": {"denyAll": false, "view": {"denyAll": false}} (§1 "Reports")`, [r]);
+  } else if (half) put(odd, `${r?.accessGroup ? "accessGroup without hasAccessRights true" : "hasAccessRights true without accessGroup"}, open to EVERYONE`);
+  say(none, " - the apply creates no report and says nothing"); say(dead, " - the report never opens"); say(odd, "");
+  if (r?.groupKey && r?.groupKey !== "GENERAL" && ![...groups, ...of("ReportGroupStructDto", SRC)].some((g) => low(g?.groupKey) === low(r?.groupKey))) err(`REMINDER ${t}: no line of its group «${r?.groupKey}» - right only when the group is on the stand, else no report is created (§1 "Reports")`, [r]);
+  const shut = (x) => x?.view?.denyAll === true, leak = shut(r?.accessGroup) ? [] : cs.flatMap(([, c]) => { const al = acc?.find((x) => x?.boCode === c?.boCode), fc = c?.attribute?.fieldCode; return shut(al?.boAccessStruct) ? [c?.boCode] : shut(al?.fieldAccessStructMap?.[fc]?.accessGroupStruct) ? [`${c?.boCode}.${fc}`] : []; });
+  if (leak.length) err(`REMINDER ${t}: shows ${few(leak)}, closed in this file, to everyone who sees the report - close the report too, or name it in the report (§1 "Reports")`, [r, ...acc.filter((x) => cs.some(([, c]) => c?.boCode === x?.boCode))]);
+}
+const far = reps.flatMap((r) => vals(r?.reportColumns)).filter((c) => c?.boCode && !bos?.some((x) => x?.code === c?.boCode) && !(c?.boCode === "Person" && /^(surname|name)$/.test(c?.attribute?.fieldCode))).map((c) => c?.boCode); // surname and name of the built-in Person are known
+if (far.length) err(`REMINDER reports: no BO line of ${few(far)} here, field codes and types not checked - check them on the stand, a wrong one gives a report that never opens (§1 "Reports")`, reps);
+}
+```
+
+### 0.10c The form lint of value kinds
+
+`lintArchive` of 0.10 calls this function for every archive: put both into one script. It reads the marks of 0.4b and names each
+value of a kind the importer cannot read.
+
+- One such value takes its whole archive line with it, and the import does not say so (§8 "One value of the wrong kind"): fix every one.
+- A value the source export carries at the same place is the stand's own and is not named.
+- "must be one of …" on a value you copied from an export of a NEWER stand than this document: keep the value, say so in the report.
+
+```js
+function lintKinds({ L, KP, SRC, doc, cls, err }) { // the kind of every value by the marks of 0.4b; the helpers are those of lintArchive, which calls it
+const SETS = new Map(String(doc ?? "").split("\n").map((l) => /^=([A-Z_]+) (\S+)$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2].split("|")]));
+const NUMBER = /^ *([+-]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?)? *$/, NONULL = /^(boFieldCodes|dynamicFields|fieldTabs|orgUnitIds)$/; // a null member of these stops the analysis
+const LOST = { BoStructDto: "the BO", AccessStructDto: "the rights, a new BO comes in open to EVERYONE", BoScriptVersionsStructDto: "every hook, field script and method", ScriptDefStructDto: "the script's body, it runs empty", BoProcessVersionsStructDto: "every figure, arrow and run way", MenuItemStructDto: "the menu item", ReportStructDto: "the report", HolderAccessSliceDto: "the right", ExportStructInstanceDto: "the record" };
+const want = (k) => k === "" ? "a text" : k === "?" ? "true or false" : k === "#" ? "a whole number" : k === "~" ? "a number" : k[0] === "{" ? "an object {}" : k[0] === "[" ? "a list []" : SETS.get(k).length > 9 ? `a value of ${k} (0.4b)` : `one of ${SETS.get(k).join(", ")}`;
+const fits = (v, k) => {
+  if (v === null) return true;
+  const o = typeof v === "object";
+  if (k[0] === "{") return o && !Array.isArray(v);
+  if (k[0] === "[") return Array.isArray(v);
+  if (o) return false;
+  if (k === "") return true;
+  if (k === "?") return typeof v !== "string" || /^(true|false|True|False|TRUE|FALSE|)$/.test(v);
+  if (k === "#" || k === "~") return typeof v !== "boolean" && NUMBER.test(String(v)) && (k === "~" || Math.abs(Number(v)) <= 2147483647);
+  return !SETS.has(k) || SETS.get(k).includes(v); // a number is taken as the position in the set
+};
+const wrongIn = (o) => { // [place and key, path, value, the kind it must have; null = a null member]
+  const c = cls(o), out = [];
+  const go = (x, p, at) => {
+    const here = KP.get(`${c} ${p}`);
+    for (const [k, w] of Object.entries(x)) {
+      const v = k === "@class" ? String(w).split(".").pop() : w, mark = here.get(k), t = at + k, id = `${c} ${p} ${k}`;
+      if (mark === undefined) continue;
+      const kind = mark[0] === "=" ? mark.slice(1) : mark;
+      if (!fits(v, kind)) { out.push([id, t, v, kind]); continue; }
+      if (v === null || (kind[0] !== "{" && kind[0] !== "[")) continue;
+      const inner = kind.slice(1, -1), many = KP.has(`${c} ${k}.*`), next = many ? `${k}.*` : KP.has(`${c} ${k}`) ? k : null;
+      if (kind[0] === "{" && !many && !inner) { if (next !== null) go(v, next, `${t}.`); continue; }
+      for (const [i, y] of Object.entries(v)) {
+        if (y === null) { if (NONULL.test(k)) out.push([id, `${t}.${i}`, y, null]); }
+        else if (inner) { if (!fits(y, inner)) out.push([id, `${t}.${i}`, y, inner]); }
+        else if (next !== null) { if (fits(y, "{}")) go(y, next, `${t}.${i}.`); else out.push([id, `${t}.${i}`, y, "{}"]); }
+      }
+    }
+  };
+  if (KP.has(`${c} `)) go(o, "", "");
+  return out;
+};
+const key = ([id, , v]) => `${id} ${JSON.stringify(v)}`, own = new Set(SRC.flatMap(wrongIn).map(key));
+L.forEach((o, i) => {
+  const all = wrongIn(o).filter((w) => !own.has(key(w))), bad = all.filter((w) => w[3] !== null), nul = all.filter((w) => w[3] === null);
+  const t = `line ${i + 1} (${cls(o)} ${o?.code ?? o?.menuItemCode ?? o?.ownerBoInfo?.code ?? L.find((x) => cls(x) === "BoStructDto" && x?.oldId === o?.oldId)?.code ?? o?.reportCode ?? o?.boCode ?? o?.compositeId ?? ""})`, more = (a) => a.length > 8 ? `; … ${a.length - 8} more` : "";
+  if (nul.length) err(`FATAL ${t}: null as a member - ${nul.slice(0, 8).map((w) => w[1]).join(", ")}${more(nul)}: the analysis of the whole archive fails (§8 "One value of the wrong kind")`);
+  if (bad.length) err(`${t}: ${bad.slice(0, 8).map(([, p, v, k]) => `${p} ${JSON.stringify(v).slice(0, 40)}, must be ${want(k)}`).join("; ")}${more(bad)} - the import drops the WHOLE line without a word: ${LOST[cls(o)] ?? "all it holds"} (§8 "One value of the wrong kind")`, [o]);
+});
+}
+```
 
 ### 0.11 Building the zip
 
@@ -2425,11 +2725,14 @@ keyed by the native type, which is also the field's code and its `nativeFieldId`
 | `needLoadFromInTables`, `inMigrationTimezoneMinutes`, `isRequired` | — (the stand never stores them on a native) | no |
 | `isReadonly` | — | irrelevant: a native is always read-only |
 
-- **The lock does NOT travel.** The export puts it into the `AccessStructDto` under
+- **The lock does NOT travel, and an import takes it off** `[C]`: a system field that the BO line carries is open to
+  everyone after the apply, whatever the stand had and the rights line says, and a rollback does not close it again.
+  The export puts the rule into the `AccessStructDto` under
   `fieldAccessStructMap.<NATIVE_TYPE>`; the import ignores that entry (keying it by the native's
   `newId` or by `N-<TYPE>` does not work either), while a dynamic field's lock in the same archive is applied. Since
   `chosenAccessRight: true` IS applied, the imported BO shows an orange lock over rights that are «всем».
-  So leave `chosenAccessRight: false` on natives in an archive and set native rights over the API after the
+  So leave `chosenAccessRight: false` on natives in an archive, leave out the natives you do not change when the BO is
+  already on the stand, and set native rights over the API after the
   import (§8 «After the import — the stand-side calls»).
 - The constructor offers no settings on `CREATED_AT`, `LAST_MODIFIED_AT`, `OPEN_COUNT`,
   `IN_MIGRATION_UPDATED_AT` beyond the label; `CREATED_BY` / `LAST_MODIFIED_BY` add the view and columns.
@@ -2442,7 +2745,7 @@ keyed by the widget's CODE `[C]`:
 | widget | UI label | map | extra keys |
 |---|---|---|---|
 | `SIGNATURE` | ЭЦП / СМС | `signatures` | `fieldCodes`, `massFieldCodes`, `printFormCodes`, `massPrintFormCodes` (all may be `{}`), `signingPhoneCode` — see «SIGNATURE round-trips» below |
-| `BUTTON` | Кнопка | `buttons` | `url`, `fieldCodes` (`{"<field code>": "<archetype>"}`) |
+| `BUTTON` | Кнопка | `buttons` | `url`, `fieldCodes` (`{"<field code>": "<archetype>"}`), `color` when one is set |
 | `IFRAME` | Блок IFrame | `iframes` | `url` |
 | `CAPTCHA` | Блок captcha | `captcha` | — (code only; a captcha blocks API saves, see «CAPTCHA round-trips» below) |
 | `CURRENT_DATE` `CURRENT_DAY` `CURRENT_MONTH` `CURRENT_DAY_AND_MONTH` `CURRENT_YEAR` | Текущая дата / день / месяц / день и месяц / год | `currentDates` | `widgetType` repeats the type (code only; the value is never stored, see «CURRENT_* date widgets round-trip» below) |
@@ -2714,10 +3017,11 @@ More rules `[C]`:
 - **Icons**: the rules are 0.5d `iconName`. When the user describes an icon by meaning («домик», «деньги»,
   «люди»), pick the closest name of 0.16 and SAY which one you took; the stand ships only part of the
   Phosphor set (`phosphor:seal-check`, `ranking`, `toolbox`, `gavel` do not exist there).
-- Menu access rights travel `[C]` (§5e): `chosenAccessRight: true` plus an `accessGroup` key —
+- Menu access rights travel on a `BO` item `[C]` (§5e): `chosenAccessRight: true` plus an `accessGroup` key —
   the same shape as `AccessStructDto.boAccessStruct` (`denyAll`, per action `{denyAll, participants,
-  fromFields, orgUnitIds:["G-<group id>"]}`, only `view` matters for navigation). Without `accessGroup`
-  keep `chosenAccessRight: false`. **Menu rights do not cascade** `[C]`: a closed GROUP item only drops out of
+  fromFields, orgUnitIds:["G-<group id>"]}`, only `view` matters for navigation), each unit with its unit line (§8).
+  A new item without `accessGroup` gets `chosenAccessRight: false`; the line of an item that is closed on the stand keeps its `true`,
+  else the import opens it to everyone. `accessGroup` does nothing beside `false` and on a `GROUP` item `[C]`. **Menu rights do not cascade** `[C]`: a closed GROUP item only drops out of
   the sidebar root, every item is filtered by its own `view` — put the rule on each item that must be
   hidden. Menu rights hide a SCREEN, never records: a user with an open item but no BO `view` gets an empty
   registry, and the reverse — records stay reachable whatever the menu says — is why the BO's own rights
@@ -3056,6 +3360,7 @@ The core template of 0.5 plus these keys; the type table of 0.5 says which type 
   `"questionnaires": {"column_1": {"questionnaireDto": {"label":"Колонка 1","isColumn":true,"orderIndex":0,"code":"column_1"}, "newId":"<16 chars>"}, "row_1": {…"isColumn":false…}}`
 - `PROGRESS_BAR` — `"progressSteps"` is keyed by the step's own **id**, not by its code:
   `{"<16-char id>": {"code":"new","label":"Новый","orderIndex":0}, …}`
+- A step and a `questionnaireDto` take their other languages as `labelEng`, `labelKaz`, `labelQaz` beside `label` `[C]`.
 - `FILE_UPLOAD` — `"viewType": "MULTIPLE"` («несколько файлов») and `"params": {"contentType": "ALL"}`
   (`FOR_CAMERA` = «только фото с камеры»). The constructor's «Отображение» radio (Одиночный /
   Множественный / Плиточный) lives in **`params.viewType`** (`MYBPM-UI-API.md` §5i «FILE_UPLOAD display
@@ -3204,11 +3509,55 @@ from a spec reads §0 and nothing else of Part I.
   `ScriptDefStructDto`s followed by one `CompanyGlobalMethodsStructDto` (§5d «Company-global methods» —
   importing it REPLACES the stand's whole list). A one-BO export
   = 3 lines + its `AccessStructDto` if any. `[C]`
-- **A report group** (the export page's «Аналитика» basket) is one `ReportGroupStructDto` line `[C]` — the
-  general group:
-  `{"@class":"kz.greetgo.mybpm.reg.structure.model.dto.ReportGroupStructDto","groupKey":"GENERAL","name":"Общая группа","nameEng":"General group","nameKaz":"Жалпы топ","nameQaz":"Jalpy top","isGeneral":true}`.
-  What an import does with it is unverified `[U]` — leave such a line out of an archive you build; in an
-  export you amend, keep it as it is.
+- **Reports ("Аналитика")** travel as one `ReportGroupStructDto` line per group and one `ReportStructDto` line per report
+  `[C]`. A report is a table: column A is a field of the main BO (a row per record), the others are fields of the same BO or
+  of one its links reach. Everything is named by CODE, so it can be built by hand, also in one archive with its BOs:
+
+  ```json
+  {"@class":"kz.greetgo.mybpm.reg.structure.model.dto.ReportGroupStructDto","groupKey":"продажи","name":"Продажи","isGeneral":false}
+  {"@class":"kz.greetgo.mybpm.reg.structure.model.dto.ReportStructDto","reportCode":"orders_by_city","reportName":"Заказы по городам","groupKey":"продажи","groupName":"Продажи","groupIsGeneral":false,"hasAccessRights":false,"reportFilter":{"sortColumnCode":"amount","sortLabel":"Сумма","sortType":"DESC","grouping":{}},"reportColumns":{"order":{"code":"order","title":"Заказ","boCode":"order","columnType":"BO","attribute":{"fieldCode":"name","fieldType":"INPUT_TEXT","fieldLabel":"Заказ"},"actual":true,"mainColumn":true,"showInTable":true,"orderIndex":1000},"amount":{"code":"amount","title":"Сумма","boCode":"order","columnType":"BO","attribute":{"fieldCode":"amount","fieldType":"INPUT_NUMBER","fieldLabel":"Сумма"},"actual":true,"mainColumn":false,"showInTable":true,"orderIndex":2000,"totalGroupType":"TOTAL","totalSignature":"Итого"},"city":{"code":"city","title":"Город","boCode":"client","columnType":"BO","isNestedBo":true,"linkWithParentBo":"order__del__client","attribute":{"fieldCode":"city","fieldType":"INPUT_TEXT","fieldLabel":"Город"},"actual":true,"mainColumn":false,"showInTable":true,"orderIndex":3000}}}
+  ```
+
+  - `groupKey` = the group's name, trimmed and in lower case; `GENERAL` = the general group (no group line needed). It is
+    required: a report without it is created and stands in no list. **A group line REPLACES the group of that name**: what
+    the line lacks of `nameEng`, `nameKaz`, `nameQaz` and `orderIndex` (its place in the list) is erased. An export's line has
+    them, keep it as it is; by hand write no line for a group already on the stand, the `groupKey` of the report finds it.
+  - Every column needs `title`, `columnType: "BO"`, `boCode`, `attribute.fieldCode` and `fieldType` (the field's real ones),
+    `actual`, `showInTable` and `orderIndex`; exactly ONE has `mainColumn: true`. A field of a linked BO needs
+    `isNestedBo: true` and `linkWithParentBo` = `<parent boCode>__del__<code of the parent's link field>`; two levels work.
+  - **A link field is no column**: take a field of the BO it leads to. An employee: `"boCode":"Person"`, `"fieldCode":"surname"`,
+    `"linkWithParentBo":"order__del__<the employee field>"`. A `FILE_UPLOAD`, `CHECKLIST`, `PROGRESS_BAR`, `STATIC_TEXT` and a
+    system field (`CREATED_AT` …) are no columns either.
+  - **The import checks only that each `boCode` and the group exist.** Everything else fails in silence, the analysis and the
+    apply look clean. Check each field code against its BO line.
+    - No report: no `reportCode`, `reportName`, `title`, `columnType`, `boCode` or `fieldCode`; not exactly one main column;
+      `isNestedBo` without the link; `reportColumns` as a list; `parameters` as an object; a word outside its list
+      (`totalGroupType: "SUM"`, `sortType: "desc"`, a made-up `fieldType`); a `reportCode` that a later line repeats.
+    - A report that never opens: an unknown `fieldCode`; no `fieldType` or a wrong one (a dropdown or a link as `INPUT_TEXT`, a
+      text as a number); no `orderIndex`; a field of another BO without the link, or a link through a field that is none; a
+      number's total on another type; a sort by a column that is absent or hidden; every column hidden; two conditions in one
+      bracket or a bracket inside a bracket.
+    - Other than asked: a column without `actual` or `showInTable` is left out; a date or a number typed as text shows its
+      raw value (`10.0000`), a date typed as `FULL_DATE` a time; equal `orderIndex` give any order; a sort without
+      `sortType` does nothing; a condition without `columnId`, a number without both ends or with the lower one second, a
+      date without `dateFrom` are ignored.
+  - `totalGroupType`: a number - `TOTAL` `AVERAGE_VALUE` `MAX_VALUE` `MIN_VALUE`, any field - `ELEMENT_COUNT` `UNIQUE_COUNT`
+    `FIRST_VALUE` `LAST_VALUE`; `totalSignature` = its caption.
+  - Filter: `parameters` of `reportFilter`, a JSON STRING `{"boId":"<main boCode>","brackets":[{"id":"<8 chars>","parentId":"","parentTreeIds":[],"connectionType":"AND","notType":"DEFAULT","nativeFilters":[],"brackets":[],"dynamicFilters":[<ONE condition>]}]}`;
+    a condition is `{"id":"<8 chars>","columnId":"<column code>","fieldId":"<field ID>","type":"DROPDOWN_SINGLE","value":"<option ID>"}`, a number has
+    `numberFrom` and `numberTo` instead of `value`. `fieldId` and an option are ids of the stand (an export has them; for a BO
+    this archive creates the field's `newId` and, `[I]`, the option's `newOptionId`): a code there gives an empty report, an empty
+    string a dead one. One bracket per condition; a hidden column may be filtered by. `"boId":"boId"`, the screen's own spelling,
+    filters too, but every later export then leaves this report out, and the others exported with it.
+  - `totalFilter` and `numericTotalList` (totals with a condition) hold the source stand's ids: keep them in an export you amend, do
+    not write them. `isShowAsLink`, `showWhileGroupType`, `grouping`, `excelColumnName` change nothing.
+  - A new report is open to every user of the company, and **it shows its rows also to those who may not see the BO**. To close it:
+    `hasAccessRights: true` + `accessGroup` in the shape of §7 with its top-level `"denyAll": true`: short of any of these a new
+    report is open to everyone `[C]`. A report closed on the stand STAYS closed when its line lacks one of the two keys or says
+    `hasAccessRights: false` `[C]`; to open it write `"hasAccessRights": true, "accessGroup": {"denyAll": false, "view": {"denyAll": false}}`.
+  - A re-import with the same `reportCode` REPLACES the report: columns, sort and filter the line lacks are gone. So amend a
+    report from its fresh export line. Its columns get new ids: a user who has set a personal filter or sort on it sees errors
+    instead of rows until they reset it - say so when you hand the archive over. A group is matched by its name.
 - `CompanyMetadataStructDto` carries the company ids `personBoId`, `departmentBoId`, `personGroupBoId`
   (different per company). It has **no** stand host/URL, so record the stand URL in project memory.
   CompanyMetadata ids copied from another company import fine, and the line can be left out. `[C]`
@@ -3245,8 +3594,8 @@ subheading. A build from a spec skips it.
 #### Taking a fresh export — the minimum `[C]`
 
 Taking an export is a stand operation (`MYBPM-UI-API.md` §5 «Export tab», R4a). For the file it means: the
-export page has four baskets — «Бизнес-объекты», «Элементы меню» (`MenuItemStructDto`), «Аналитика» (report
-groups, `ReportGroupStructDto`), «Настройки» (one `CompanySettingsStructDto` per ticked kind; its last box,
+export page has five baskets - "Бизнес-объекты", "Права доступа" (a package of rights alone, §7), "Элементы меню"
+(`MenuItemStructDto`), "Аналитика" (`ReportGroupStructDto`, `ReportStructDto`), "Настройки" (one `CompanySettingsStructDto` per ticked kind; its last box,
 «Глобальные методы», adds the company-global methods, §5d) — and each BO row three checkboxes **Структура /
 Права доступа / Скрипты** = the `BoStructDto` / `AccessStructDto` / `BoScriptVersionsStructDto` +
 `ScriptDefStructDto` lines. An export pulls in no BO line for menu items'
@@ -3257,7 +3606,7 @@ BOs, and unconfirmed dependencies do not block it — the archive holds only wha
 A `BoStructDto` has these keys: `oldId code category kind boGroupOldId instanceViewType
 bos boTabs printForms name recordName staticValue description orderIndex dynamicFields nativeFields
 dictionaryFields actual isCalendarEnabled isMapEnabled isGroupingEnabled isCodeReadonly
-chosenAccessRight isTouchEnabled hideAddButtonFromRegistry kanbanCardTemplates timelineTemplates calendarCardTemplates signatures buttons
+chosenAccessRight isTouchEnabled scriptExecutionJournalEnabled hideAddButtonFromRegistry kanbanCardTemplates timelineTemplates calendarCardTemplates signatures buttons
 iframes currentDates captcha currentUser`. The last six are the widget maps (§0.13), `nativeFields`
 holds the system fields (§0.12). A key whose value is `null` on the stand is left out: a panel built in
 the constructor has no `instanceViewType` at all `[C]`, while one that came in by import carries the `FORM` it was given. The export also writes, after `instanceViewType`, the registry's
@@ -3277,11 +3626,12 @@ Six BO-level keys of the header and its gear popover:
 | `description` | string | the header text under the name |
 | `instanceViewType` | `FORM` \| `TAB` | a record opens as a dialog / as a page tab |
 | `isTouchEnabled` | boolean, new BO `true` | «Помечать новые (непросмотренные) записи»; gates the unread-counter option of a menu item `[I]` |
+| `scriptExecutionJournalEnabled` | boolean, new BO `false` | "Журнал исполнения скриптов": the stand keeps the runs of the BO's scripts on each record `[C]` |
 | `hideAddButtonFromRegistry` | boolean, new BO `false` | the registry has no create button (Excel import and the API still create) |
 
 - All six round-trip: the export writes them, an import sets them, a re-import of the same `oldId` with
   other values UPDATES all of them.
-- **A re-import WITHOUT a key resets it** — `isTouchEnabled` → `true`, `hideAddButtonFromRegistry` →
+- **A re-import WITHOUT a key resets it** — `isTouchEnabled` → `true`, `scriptExecutionJournalEnabled` → `false`, `hideAddButtonFromRegistry` →
   `false`, `instanceViewType` → `FORM`, `description` → `null`, whatever the stand had set. Ship every key of §0.4 on every re-import.
 - `code`: a re-import of the same `oldId` under another code renames the BO's code (`MYBPM-UI-API.md` «Checking the result of a
   structure import», «Fields are matched by newId») — without the stand's usage analysis, so scripts naming the old code break.
@@ -3673,6 +4023,7 @@ field in `dynamicFields`; the field links are by CODE:
 | `isKindAddForSelect: true` | «Только добавление» | `[C]` | «Добавить» creates a referenced record instead of picking one |
 | `boRefStruct.linkedFieldCode: "<code>"` (NOT a top-level key) — the code of a field of the REFERENCED BO that points back | «Связь объектов» → «Заполнить поле» | `[C]`, also when the two BOs reference each other inside the same archive (any line order) | adding a record fills its back field with the owner record; removing it clears it. Two `TABLE` fields naming each other make an M:N link (§6 «M:N») — there adding appends to the back field, but removing is not mirrored cleanly. The export writes it on BOTH ends of the pair; one back field serves only ONE field (the constructor greys the others out: «Невозможно - уже существует связь с полем …») |
 | `copyFromFieldCode: "<code>"` — another `BO` field of the same BO | «Логика отображения значения» → «Из другого поля» | `[C]` | the field gets a stored copy of that field's value on every save |
+| `restrictValuesFromFieldCode: "<code>"` — another `BO` field of the same BO that references the SAME BO | «Логика отображения значения» → «Ограничить значениями из поля» | `[C]`, any order of the fields; a code the BO does not have is dropped without a word; a re-import without the key (or with `null`) removes the setting | the picker offers only the records that field holds in this card; an empty source = an empty picker; not enforced on save. With a `CO` field on either side, or a source of another BO or type, the picker is always empty |
 | `removeType` `"STRIKETHROUGH"` (template) / `"HIDE"` / `"DISCONNECT"` | «При удалении объектов» | `[C]` | a deleted referenced record is struck through in a table / hidden / on this build struck through too — the id is never removed from the value |
 | `needChangeParentBoByLinkedBo` (template `true`, and on EVERY field of an export) | «Изменить / Не изменять бизнес объект» | **`false` is LOST on a field the import CREATES** (stored `true`); a second import of the same archive, which UPDATES the field, stores `false` `[C]` | `true`: adding a record is a change of the owner card (saved with it); `false`: written into the record at once, even if the card is then closed without saving |
 | `needMarkNew: true` | «Помечать новые» | `[C]` (kept on a created field, unlike the API) | new rows in bold and on top `[I]` |
@@ -4100,10 +4451,31 @@ that field is the only link between them. An export of one process carries 7 obj
     from a file lists it beside `ON_MANUAL_SAVE`. The other members are unverified `[U]`:
     `ON_IN_MIGRATION | ON_CALL_API | ON_MASS_CHANGE` (field change only)
     `| ON_PROCESS_CHANGE | ON_PLUGIN_SAVE | ON_KAFKA_IN_MIGRATION`.
-  - `SCHEDULED` — no process field; `schedule = {repeatType (EVERYDAY | EVERY_WEEK | EVERY_MONTH | EVERY_WORKING_DAY | EVERY_LAST_DAY_OF_MONTH | EVERY_LAST_WORKING_DAY_OF_MONTH), repeatUntilType (NO_END_DATE | REPEAT_COUNT | EXPIRATION_DATE), startTime, startRepeatTime, endRepeatTime, repeatCount, interval, daysOfWeek, dayOfMonth}` — **`startTime` is a real UTC instant, `startRepeatTime` is a date** `[C]` (the picked local time is shifted to UTC and then printed with the pattern `yyyy-MM-dd'T'HH:mm:ss'Z'`, so the `Z` is literal but the value IS UTC; the date is the local midnight printed the same way, `…T00:00:00Z`; reading back, the dialog uses only the `HH:mm` of `startTime`). The stand ACCEPTS a scheduled run way and stores it as sent, but **it has not been seen to fire** `[U]`. The client has no call that shows a next run, so there is nothing to read back; whether the build or a switched-off scheduler is the cause is open — **do not rely on `SCHEDULED`; start such a process from a script or by hand**. Its archive form is unverified `[U]`.
+  - `SCHEDULED` - no process field, a `schedule` beside the other keys. **It has not been seen to fire** `[U]`: a daily schedule of a
+    published version starts nothing. Start such a process from a script or by hand; nothing shows a next run.
+
+    ```text
+    "schedule": {"repeatType": "EVERY_WEEK", "repeatUntilType": "REPEAT_COUNT", "startTime": "2026-12-30T04:15:00Z",
+      "startRepeatTime": "2026-12-30T00:00:00Z", "endRepeatTime": "2027-01-30T00:00:00Z", "repeatCount": 4, "interval": 1,
+      "daysOfWeek": {"MONDAY": 1, "WEDNESDAY": 1}, "dayOfMonth": 1}
+    ```
+
+    `repeatType`: `EVERYDAY EVERY_WEEK EVERY_MONTH EVERY_WORKING_DAY EVERY_LAST_DAY_OF_MONTH EVERY_LAST_WORKING_DAY_OF_MONTH`;
+    `repeatUntilType`: `NO_END_DATE REPEAT_COUNT EXPIRATION_DATE`. The smallest one is `repeatType`, `repeatUntilType`, `startTime`,
+    `startRepeatTime`; the rest reads back empty `[C]`. `startTime` is a real UTC instant of which only the time counts,
+    `startRepeatTime` / `endRepeatTime` are dates written as `…T00:00:00Z` `[C]`.
+    - **An export adds `specialStartTimeFormat` ("04:15"), `specialStartRepeatTimeFormat` and `specialEndRepeatTimeFormat` ("2026.12.30"),
+      and they WIN over the plain keys** `[C]`: changing `startTime` alone changes nothing - drop the three keys. A line you write has none.
+    - `daysOfWeek` with other names (`"monday"`, `"1"`) is stored, and the start settings of that version never open again (HTTP 500) `[C]`.
   - `ON_MIGRATION_END` — no process field and no options in the dialog; not exercised `[U]`.
   The target BO must already be on the stand or travel in the same archive (`refBoInfo.code`). Building a
   run way on a stand: `MYBPM-UI-API.md` §5f «Run ways».
+- **One value of the wrong kind drops the WHOLE process line** `[C]`: the process comes in with an Enter alone, no figures, no run ways, and
+  neither the analysis nor the apply says a word. It happens with an unknown `repeatType`, `repeatUntilType` or timer `unitType` and
+  with `daysOfWeek` as a LIST, even an empty one (the API has a list of numbers there, the archive a map); every other kind: §8 "One value of the wrong kind").
+- **A version without a Script or Switch figure is exported EMPTY** `[C]`: its figures, arrows and run ways are not in the file
+  (`processVersions: {}`, no `workProcess`), and nothing says so. Look at `figureStructs` of the export before you amend it; to get
+  the version out, add a Script figure to it on the stand first.
 - **Figure and arrow ids survive the import unchanged** `[C]` — the stand's def carries the archive's own
   ids, the same determinism as `oldId` → `boId`. The
   **version id does not**: the stand mints its own and re-keys the scripts to it.
@@ -4215,11 +4587,11 @@ that field is the only link between them. An export of one process carries 7 obj
   `load-import-bo-infos` returns `boCategory: "BO_PROCESS"`.
 
 - **Figure settings as the editor stores them** `[C]` (as
-  `load-bo-process-def` returns them; the archive's typed structs are assumed to carry the same keys `[I]`, and
-  whether a Form timer fires is not known yet `[U]` — §18):
+  `load-bo-process-def` returns them; in the archive a Form carries its three timers under the same keys):
   Form = `{fieldId, createTimer, openFormTimer, touchDraftTimer}` — `fieldId` is one of the process's own
   BO-reference fields (the record whose form the step shows), each timer is
-  `{useTimer, timeInMinute, unitType:"MINUTES"|"HOURS"|…, workingTime}` and adds no slot; Script =
+  `{useTimer, timeInMinute, unitType:"MINUTES"|"HOURS"|"DAYS", workingTime}` and adds no slot (what a due one does is not known `[U]`: with
+  `createTimer` at 1 minute the Form still stands minutes later and no notification comes, §18); Script =
   `{script:null}` until its IDE is opened, the script itself lives under `scriptModuleId = <version id>`,
   `scriptId = <figure id>`; **every arrow leaving a Switch needs a `name`** or validation fails, while a
   **Script figure takes exactly ONE outgoing arrow** — a second one fails `validate-def` on BOTH arrows with
@@ -4279,10 +4651,17 @@ kinds of line per BO — this is the ONLY place where a Block IDE script exists 
   appears as `soNeVGRXpXjR~D6A-KDppzVnPAm0m1FIj` under `workScripts` and `iRBrFcK7TvONKo~3-…` under
   `testScripts`. Match a def to a hook by the part AFTER the last `-`.
 - `methodScriptIds` lists the BO's own (local) methods (`[]` when the BO has none). **Local methods DO travel** `[C]` (below «Local methods travel»).
-  Whether a re-import that omits / nulls a hook UNWIRES it, or that drops a method from `methodScriptIds` removes
-  it, is not known yet `[U]` — §18. On the stand a field script is unwired by `save-bo-scripts` without it, a hook
+  **An import that omits a hook UNWIRES it** `[C]`: the new version holds the hooks the line names and no other, and
+  nothing says so. To ship some of the scripts and keep the rest, mark the line as a part ("Part of the scripts" below).
+  Whether dropping a method from `methodScriptIds` removes it is not known yet `[U]` — §18. On the stand a field script is unwired by `save-bo-scripts` without it, a hook
   cannot be unwired at all (make it «entry → `BlockExit FROM_METHOD`»: an EMPTIED hook body fails every form save),
   and a local method belongs to every script version — delete it from each (`MYBPM-UI-API.md` §5g, traps 68a/68b) `[C]`.
+- **Part of the scripts**: `"partial": true` with `"includedKinds": ["AFTER_SAVE"]` in `workScripts` (and in
+  `testScripts`) says the line holds only these kinds; the import takes them and keeps the stand's other hooks with
+  their bodies `[C]` (field scripts and methods `[I]`). Kinds: `ON_OPEN_FORM`, `ON_CLOSE_FORM`, `AFTER_SAVE`,
+  `ON_INSTANCE_CREATION`, `ON_FIELD_CHANGE`, `METHODS`; for some of the field scripts add
+  `"includedFieldScriptCodes": ["<field code>"]`. An export of chosen scripts writes these keys itself, a full one
+  `"partial": false`.
 
 ### `ScriptDefStructDto` = a Part II script minus the clipboard envelope
 
@@ -4539,10 +4918,11 @@ The cookbook templates and rules are 0.5d and 0.15. The export screen has a sepa
 exporter's order: `menuItemCode`, `menuItemName`, `parentMenuItemCode` (absent on a root),
 `boCode` + `boName` (BO items only), `iconName`, `orderIndex` (the exporter writes a float, `10000.0`;
 an int imports fine), `boPages` (BO items only), `chosenAccessRight`, `needCountMenuItem`, `isPanel`,
-`needHideInMobApp`, `bracketFilter` (BO items only), `menuItemType` (what `needHideInMobApp` / `needCountMenuItem`
+`needHideInMobApp`, `bracketFilter` (BO items only; an item without a filter has no such key), `menuItemType` (what `needHideInMobApp` / `needCountMenuItem`
 `true` do is not known yet `[U]` — §18; ship `false`). The line has **no id of any kind** —
 not the menu item's own, not the BO's, not the parent's.
 
+- **The name in other languages** = `displayNameEng`, `displayNameKaz`, `displayNameQaz` on the line; `menuItemName` is the Russian one `[C]`.
 - `menuItemType`: `GROUP` | `BO` confirmed. The client enum is `BO_MANAGER COMPANY_MANAGER BO SETTINGS
   ANALYTIC REPORT GROUP PROCEDURES` (there is no `OTHER`). The UI itself creates only `BO` and `GROUP`
   items; `ANALYTIC`, `BO_MANAGER`, `COMPANY_MANAGER`, `SETTINGS` are the built-in items, one of each per
@@ -4581,6 +4961,9 @@ not the menu item's own, not the BO's, not the parent's.
   (`FROM_FIELD`) keeps `value` = the option id AS EXPORTED: imported into another company, where the options get
   new ids, the filter matches nothing `[C]` (§8 «Moving a system to another company»). `fieldCode` is resolved to the field id of the (new) BO, and the map keys are free
   8-char ids that become the ids of the bracket and of each filter as they are.
+  **A nested bracket is a neighbour in the same flat map** `[C]`: it names its parent in `"parentId": "<parent's id>"` and
+  `"parentTreeIds": {"<parent's id>": 1}`; the root has no `parentId`. **A date condition** (a `DATE` field in `dynamicFilters`,
+  `CREATED_AT` in `nativeFilters`) takes `dateFrom` / `dateTo` as numbers, epoch milliseconds `[C]`. A field's `bracketFilter` (0.5) is written the same way.
 - **A menu line may reference a BO that is not in the archive**: an export of menu items carries no BO
   line for the items' BOs. Such a line relies on the BO already being on the stand, by `boCode`.
 - Line order: an export may list a child BEFORE its group, so the importer probably tolerates any order
@@ -4623,7 +5006,26 @@ created them lists `deleteItems`.
 **Menu access rights travel** `[C]`: an item with view limited to one
 group exports `chosenAccessRight: true` + `accessGroup` (`{denyAll:true, all:{…}, view:{denyAll:true,
 orgUnitIds:["G-<id>"]}, …}` — the `AccessStructDto` action shape) and one `ExportStructInstanceDto` per
-group (`boCode:"PersonGroup"`); the import applies it (an item reset to «всем» gets the group back).
+group (`boCode:"PersonGroup"`); the import applies it (an item reset to «всем» gets the group back). `chosenAccessRight` decides `[C]`:
+
+| the line | the item after the apply |
+|---|---|
+| `true` + `accessGroup` | the viewers of `accessGroup` that have a unit line, nobody else |
+| `true`, no `accessGroup` | an item on the stand keeps its viewers; a new item is open to everyone |
+| `false` or no key, with or without `accessGroup` | **open to everyone**, a closed item too |
+
+Traps `[C]`:
+- the analysis does not say that a line opens a closed item: re-import one only by its line from a fresh export;
+- a rollback brings an item with a BO back as it was before the import, but of its viewers only those whose unit line the archive has
+  (a unit that a conflict was mapped onto has none): with none of them it is open to nobody - give them the view again (`MYBPM-UI-API.md` R6);
+- a viewer the stand does not know raises a conflict only when the archive also holds a rights line of a BO (§8). With menu lines alone
+  there is no conflict and no error: the viewer is dropped, and an item left without viewers is open to nobody;
+- a group, user or department without its unit line (§8 "Unit lines") is dropped - the item is then open to nobody;
+- **a folder (`GROUP` item) carries no rights**: a closed one exports `chosenAccessRight: true` with no `accessGroup`, and an import ignores
+  an `accessGroup` written by hand. So a closed folder that is new to the stand is open to everyone, with the orange lock on it;
+- **a rollback gives a folder back its lock, not its viewers**: one that a line without `true` opened stays open to everyone, also with the unit
+  lines in the archive; one that is closed at that moment keeps the viewers it has. Close a folder on the stand (`MYBPM-UI-API.md` R6).
+
 Calendar and timeline views: the 0.15 table.
 
 ## 6. References between BOs
@@ -4697,10 +5099,10 @@ back. Never build a built-in BO's line from the template of 0.4 either: it reset
 ## 7. Access rights inside the archive (`AccessStructDto`)
 
 The API and UI side of rights → `MYBPM-UI-API.md`. When a line travels at all — amendment, blind update, new
-BO — is 0.9 rule 10.
+BO — is 0.9 rule 10; what happens to the rights an archive leaves out, and the line every named unit needs — §8.
 
 - `boAccessStruct` per action: `all, create, view, edit, delete, archive, export, duplicate, add`. Each
-  action carries `denyAll`, `orgUnitIds: ["G-<groupId>", …]`, `authorsField{author, …}`,
+  action carries `denyAll`, `orgUnitIds: ["G-<group id>", "P-<user id>", "D-<department id>"]`, `authorsField{author, …}`,
   `fromFields{<personFieldCode>: same flags}`, `participants`.
 - Field rules: `fieldAccessStructMap[fieldCode]` (only `view` + `edit` are meaningful per field).
   Tab rules: `fieldAccessStructMap[<TAB_GROUP code>].tabAccessStructMap[<tab code>]` — the same nine
@@ -4717,8 +5119,11 @@ BO — is 0.9 rule 10.
   This is the hidden system tab of 0.8a step 6.
 - Semantics `[I]`: `denyAll:false` = «всем»;
   `denyAll:true` + empty `orgUnitIds` + all-false `authorsField` = «никому»; `denyAll:true` + ids and/or
-  `author:true` = «только этим». The struct's **top-level** `denyAll` is a "custom rights are set" flag,
-  not a global deny (BOs carry it true while their actions stay open).
+  `author:true` = «только этим».
+- **The top-level `denyAll` of a struct says which rules act** `[C]`: `true` = each action's own rule (an open action stays open, `all` is
+  ignored); `false` or no key = the rule of `all` for every action, their own are ignored. So a closed action under a top-level
+  `false` and an open `all` **is open to EVERYONE after the apply**, while the constructor still shows the lock - a BO, a field, a
+  tab, a menu item and a report alike. Close an action → the top-level `true`.
 - `chosenAccessRight:true` marks fields/tabs with individual rights. **It is only the orange lock in the
   constructor** `[C]`: a tab imported with `chosenAccessRight:false` and a «никому» rule
   still gets that rule, and the flag stays `false` as written. Write it `true` wherever you ship a
@@ -4739,34 +5144,113 @@ BO — is 0.9 rule 10.
 - Rights of subjects are OR-ed: a per-record/per-field grant cannot narrow a group-level grant.
 - Keep dictionary `view` open to everyone, otherwise dropdowns bound to it cannot open `[U]`.
 
+### A rights-only package (`HolderAccessSliceDto`)
+
+An archive may carry nothing but the rights of named users and groups on BOs that the stand already has `[C]`: no group
+line, no BO line, one `HolderAccessSliceDto` line per right after the `CompanyMetadataStructDto` line (§1). Unlike
+`AccessStructDto` it names people by e-mail, groups and departments by name, not by id, and it leaves the rights of everyone it does
+not name alone - so it is the way to hand rights over to another stand or company. Whom it does name keeps, in the whole
+company, only what it lists (below).
+
+```json
+{"@class":"kz.greetgo.mybpm.reg.structure.model.access.HolderAccessSliceDto","rowId":"rowView000000001",
+ "placeKind":"BO","boCode":"<BO code>","boName":"<BO name>","placeLabel":"<BO name>","accessType":"view",
+ "holderType":"PERSON","holderKeyKind":"EMAIL","holderKey":"<the user's login e-mail>","holderLabel":"<the same>"}
+```
+
+- One line of the file per right (the example is wrapped for reading); `rowId` = any 16-character id, unique in the file.
+- **Where** `[C]`: `placeKind` + the codes of the place, `placeLabel` = its name:
+
+  | `placeKind` | codes |
+  |---|---|
+  | `"BO"` | `boCode` |
+  | `"FIELD"` | `boCode`, `fieldCode` |
+  | `"TAB"` | `boCode`, `fieldCode` = the `TAB_GROUP`, `tabCode` |
+  | `"REPORT"`, `"MENU"` | `entityCode` = the code of the report or of the menu item; `boCode` and `boName` repeat its code and name |
+
+  A `TAB` right arrives although a package has no BO line, unlike a tab's rule in an `AccessStructDto` (§8). The other kinds -
+  `BUTTON`, `CAPTCHA`, `CURRENT_DATE`, `CURRENT_USER`, `SIGNATURE`, `PRINT_FORM`, `BO_LIST` - are `[I]`: copy such a line from
+  an export, do not compose it.
+- **What**: `accessType` = one action of the list above (`view`, `edit`, `delete`, `archive` …) `[C]`.
+- **Who**: `holderType: "PERSON"` + `holderKeyKind: "EMAIL"`, `"GROUP"` or `"DEPARTMENT"` + `"NAME"` `[C]`; the key kind
+  `"EXTERNAL_ID"` is `[I]`.
+- **Applied as it is, the package also takes away every right that a holder it names has ANYWHERE in the company and the
+  package does not list** - on BOs, reports and menu items it never mentions `[C]`: list ALL the rights each of them must keep in
+  the company, or tell the user to set "Только добавление" for every object on the import screen (`MYBPM-UI-API.md` §5
+  "A rights-only package").
+- **A line the stand cannot read is skipped, and the right it stood for counts as not listed: its holder loses it** `[C]` -
+  an `accessType` or `placeKind` that does not exist, letter case included (`"VIEW"`). A line without `placeKind` breaks the
+  analysis of the whole archive `[C]`.
+- An unknown holder, BO or field changes nothing and does not stop the import `[C]`; a right on an action that is open to
+  everyone leaves it open - close the action on the stand first.
+- The form lint (0.10) checks the keys, kinds and ids of these lines. That the codes, e-mails and names are the stand's only
+  the analysis shows: read its rows before the apply.
+
 ## 8. What import does
 
 - **Import MERGES into the BO already on the stand** `[C]`: a key ABSENT from the archive keeps its stand
   value; an explicit flag overwrites it. **Rule: to hide or disable something, write the flag
   as `false`; never drop the key. Write field-level flags explicitly on every field.**
-- **Nothing is ever deleted by an import** `[C]`: an archive without a
-  field that the stand BO has leaves the field in place (the pre-apply diff has only «added» / «changed»
-  categories, and the import client has no delete path at all). Tabs too `[C]`: an archive that drops
+- **An archive deletes nothing by itself** `[C]`: a field that the stand BO has and the archive lacks stays in place, unless
+  whoever applies the import marks it "Удалить" before the apply ("After the import" below). Tabs stay too `[C]`: an archive that drops
   a TAB_GROUP or a tab leaves the group, the tab (same id) and the fields on it (same `tabId`) in place;
-  the diff lists the kept fields as «changed» and the apply is clean. Remove fields and tabs in the constructor
+  the diff lists the kept fields as «changed» and the apply is clean. Remove tabs in the constructor
   or through the API (`deletedFieldIds` of `save-business-object-portion`, `MYBPM-UI-API.md` R1).
 - Structure import does not touch instance values — belief consistent with everything seen `[I]`.
+- **One value of the wrong kind drops its WHOLE archive line** `[C]`, whatever the class of the line, and the import still ends `APPLIED`:
+  - what is lost: a BO line = the whole BO (its scripts and rights are then reported as `SCRIPTS_BO_UNSATISFIED_DEPENDENCY` /
+    `ACCESS_RIGHTS_BO_UNSATISFIED_DEPENDENCY`); a rights line = the rights, so **a new BO comes in open to everyone**; a script
+    versions line = every hook; a script body = the hook is wired to an empty script; a menu line = the item; a record line =
+    the record. Except for a lost BO the analysis reports no error;
+  - wrong kind: a list where the archive has a map or an object, and the reverse; a string, `""` included, where a map, an object
+    or a list belongs; an object or a list where a string, number or flag belongs; an unknown member of a fixed set of values,
+    another letter case and `""` included; a text that is no number, `true` for a number, an integer beyond 2147483647; a word
+    other than true / false for a flag; an unknown `@class` of a block;
+    the same for a MEMBER of a map or a list (a field, a tab's number, a unit id) as for a key's own value;
+  - forgiven: `"true"`, `"True"`, `1` for a flag, `"5"` for a number, `""` for either (= false / 0), a number or a flag for a string,
+    a fraction for an integer (cut off), `null` for a flag, a number, a map, a list or a member of a fixed set, an unknown key.
+    **A NUMBER for a fixed set of values is taken as the position in the set**: `"textCase": 0` comes in as `UPPER`;
+  - **`null` as a member** of `boFieldCodes`, `dynamicFields`, `fieldTabs` or `orgUnitIds` fails the analysis of the whole archive
+    (`status: "INTERNAL_ERROR"`).
 - **Import checks no string** `[C]`: HTML, labels and codes of a BO line are stored verbatim, also those
   the stand's reject check refuses (`MYBPM-UI-API.md` §8 «Check 1»). Such a string then makes every
   constructor save of the BO fail with HTTP 500 until a re-import with the string cleaned — the lint
   (0.10) reports it as ERROR.
 - **Import APPLIES `AccessStructDto`, group ids included** `[C]`: rights
   reset on the stand come back from an export taken with «Права доступа» — every group on its action.
-  `denyAll`, `author`, `fromFields`, field rules and tab rules arrive too. The import does NOT
-  clear `orgUnitIds`; ids are `G-<group id>` of the TARGET stand: an archive built on another stand names groups the
-  target does not know, and each must be mapped onto an existing group before the apply (below).
-- **An archive WITHOUT `AccessStructDto` leaves the stand's rights untouched** `[C]`. So a structure-only archive is the safe way to
-  update a BO whose rights were set by hand; an archive WITH the DTO replaces them.
+  `denyAll`, `author`, `fromFields`, field rules and tab rules arrive too. Ids are `G-<group id>` / `P-<user id>` /
+  `D-<department id>` of the TARGET stand, and each needs its unit line in the archive ("Unit lines" below): an archive
+  built on another stand names units the target does not know, and each must be mapped onto an existing one before the apply.
+- **Rights the archive leaves out: some stay, some are opened to EVERYONE** `[C]`. For what is already on the stand:
+
+  | the archive | after the apply |
+  |---|---|
+  | a BO line, no `AccessStructDto` | the BO's own actions and the rules of its ordinary fields stay; **every tab of a `TAB_GROUP` and every system field (`nativeFields`) in the BO line is open to everyone** |
+  | a BO line, an `AccessStructDto` without a tab's rule | that tab is open to everyone |
+  | a BO line, an `AccessStructDto` with a system field's rule or without it | the system field is open to everyone (0.12) |
+  | an `AccessStructDto` without an ordinary field's rule | the field keeps its rule |
+  | an `AccessStructDto` without one of the nine actions | the action is open to everyone |
+  | an `AccessStructDto`, no BO line | the rule of a field or a system field it names arrives, the others stay; **every tab keeps the rule it has: a tab's rule in the rights line is ignored without a word** |
+  | an `AccessStructDto`, a BO line without the `TAB_GROUP` field | the same for the tabs: their rules in the rights line are ignored, they stay as they are |
+  | a `MenuItemStructDto` whose `chosenAccessRight` is not `true` | the item is open to everyone, also with an `accessGroup` (§5e) |
+
+  A tab's rule goes although nothing in the tab changes, also "никому" on the hidden tab «Системные» (0.8a step 6). The
+  analysis shows only the lost action, and **a rollback closes none of them again: it opens the system fields and tabs of a BO
+  whose BO line it rolls back (a tab also when that line lacks its `TAB_GROUP`) itself**, also those closed by hand
+  after the import. A menu item comes back as it was, but without the viewers that have no unit line in the archive, and a folder the import opened stays open (§5e).
+  **The mark of a rule lost this way is a lock over a place that is open to everyone** `[C]`: the rollback gives the orange lock back to every such tab,
+  system field and folder, whatever lock the archive had, but not the rule (`MYBPM-UI-API.md` §5). Only a tab whose rule came with the rights line stays as it stands, so its former rule is not given back either. So an update of a BO
+  that is on the stand is made on its export WITH «Права доступа», the rights line and the unit lines included (0.9 rule 10); what
+  cannot travel that way - a system field's rule - is left out of the BO line or set again after the import.
+- **The lock travels with the BO line, the rule only with the rights line** `[C]`: `chosenAccessRight: true` of the BO itself, a tab or a field
+  arrives also without an `AccessStructDto`. So a new BO exported without «Права доступа» shows its orange locks and is open to everyone. On a BO
+  that is on the stand the line sets or removes the BO's own lock, its actions keep their rules, and a rollback returns the lock.
 - An export with rights also carries one `ExportStructInstanceDto` per unit it mentions — the unit's whole
   RECORD, not only its id `[C]`: a group (`boCode:"PersonGroup"`, `kind:"PERSON_GROUP"`, `fieldMap` with `name`,
   `header`, `users`), a user (`boCode:"Person"`, `kind:"PERSON"`, `fieldMap` with `surname`, `name`, `email` —
-  the login —, `phone`, `accessLevel`, `personGroup` …), each with `sources[].accessRightsInstanceSource`;
-  `compositeId` = `<unit BO id>-<record id>`, and the `G-<id>` / `P-<id>` of `orgUnitIds` is that same record id.
+  the login —, `phone`, `accessLevel`, `personGroup` …), a department (`boCode:"Department"`, `kind:"DEPARTMENT"`), each
+  with `sources[]` `{sourceType:"ACCESS_RIGHTS", accessRightsInstanceSource}`;
+  `compositeId` = `<unit BO id>-<record id>`, and the `G-<id>` / `P-<id>` / `D-<id>` of `orgUnitIds` is that same record id.
   A dictionary in the export carries its rows the same way (`sources[].sourceType:"DEFAULT_VALUE"`), and a row
   keeps its id on the target. So an export of BOs only still holds `Person` / `PersonGroup` / dictionary rows.
 - **Each record line has an apply mode, chosen before the apply** `[C]`: the analysis screen's tab «Инстанции»
@@ -4778,14 +5262,35 @@ BO — is 0.9 rule 10.
   their own login stops working** — and a group takes the archive's name, head and members. A conflict-mapped line
   shows «Будет создана» although it writes onto the mapped unit. Across companies keep every line on «Только
   создание». The same holds for dictionary rows: a row the target already has keeps its values under «Только
-  создание» — a label changed on the source arrives only with «Обновить поля» on that row. `[I]` A rollback does not give an overwritten name back `[I]`.
-- **A unit named in the rights whose record line is NOT in the archive is dropped silently** `[C]`: the analysis
+  создание» — a label changed on the source arrives only with «Обновить поля» on that row. A rollback does not give an overwritten name back `[I]`.
+- **Unit lines: a unit named in the rights whose line is NOT in the archive is dropped silently** `[C]` - a group, a user or a
+  department, known to the target or not, on an existing BO and on a new one alike: the analysis
   shows no conflict and no error, its per-BO diff lists the unit in «after» under the name `XXX` (a user
-  `XXX XXX`), and the apply removes it from the right — an action left with no one is «nobody». An id the target
-  knows (the same company) stays. So never cut `Person` / `PersonGroup` lines out of an archive whose rights name
-  them; keep them and leave their mode on «Только создание».
-- **The import never creates a group (or department) from such a line** `[C]`. A line whose id the target
-  does not know makes the analysis report a `SELECT_INSTANCE` conflict (`exportedOrgUnitName`, `selectFromIds`
+  `XXX XXX`), and the apply removes it from the right — an action left with no one is «nobody». So never cut `Person` /
+  `PersonGroup` / `Department` lines out of an export, leave their mode on «Только создание», and write one for every id you
+  add by hand. This is enough `[C]` (the 16 characters before the `-` are any id, the ones after it the unit's; a user:
+  `"Person"` / `"PERSON"`, a department: `"Department"` / `"DEPARTMENT"`):
+
+  ```json
+  {"@class":"kz.greetgo.mybpm.reg.structure.model.dto.ExportStructInstanceDto","compositeId":"UnitBo0000000001-<group id>","boCode":"PersonGroup","kind":"PERSON_GROUP","fieldMap":{},"sources":[{"sourceType":"ACCESS_RIGHTS"}]}
+  ```
+- **The letter of a unit id counts** `[C]`: with an id without `G-` / `P-` / `D-` (the API writes ids that way) the apply ignores the
+  WHOLE rights line, still answers `APPLIED` and shows no error. A group's id under `P-` gives nobody the right, yet the wrong id stays
+  in the BO's rights unseen: later exports carry it, and the rights part of every later analysis over that BO fails
+  (`MYBPM-UI-API.md` §5 «Reading the rights diff»).
+- **The rollback gives a right on the BO or on an ordinary field back only to units that have such a line in the archive** `[C]`: a group or user that lost a
+  right because the rights line no longer names it stays without the right. **It also takes such units out of every other rule of that
+  BO** `[C]` - of its actions and of any field, also one that the rights line does not name and the apply left alone. The rollback of a BO
+  line without a rights line takes nobody out of them. Want the way back open → ship the unit lines of everyone who has a right on the BO.
+- **A `Person` / `PersonGroup` line without the source `ACCESS_RIGHTS` or `SETTINGS` is written as a NEW record** `[C]` - no
+  `sources` at all, or only `SCRIPT` / `DEFAULT_VALUE`, which an ordinary export writes for a user or group named by a script
+  constant or a field's default value; a `Department` line the same `[I]`. The unit may live on the target: the analysis still counts it as new and shows no conflict, the apply
+  writes the archive's values over it in spite of «Только создание», an unknown id creates a user / group - and **the rollback of
+  that import DELETES the user or group, who can no longer log in**. So give every such line you write the source `ACCESS_RIGHTS`;
+  beside the other sources it protects the unit `[C]`, so in an archive that goes back to the company it came from add
+  `{"sourceType":"ACCESS_RIGHTS"}` to the `sources` of these lines.
+- **A line with that source never creates a unit** `[C]`. A line whose id the target
+  does not know makes the analysis - when the archive has a rights line of a BO; menu lines alone raise no conflict (§5e) - report a `SELECT_INSTANCE` conflict (`exportedOrgUnitName`, `selectFromIds`
   = the candidates), and the apply is refused («Conflicts have to be resolved before applying») until the
   conflict is mapped onto an EXISTING group (the UI's conflict dialog, `MYBPM-UI-API.md` §5). So create the
   groups on the target first (records of `PersonGroup`, §3), then import and map each conflict.
@@ -4833,7 +5338,9 @@ BO — is 0.9 rule 10.
   out of the sidebar), but its id still holds the BO with every field. An archive that carries the same
   `oldId` again brings it back with all its OLD fields beside the new ones — fields the new archive does not
   name stay, each with its old `gridPosition`, so they overlap the new layout. The analysis diff lists only
-  the new fields as «added» and warns about nothing `[C]`. **Only the BO itself comes back** `[C]`:
+  the new fields as «added» and warns about nothing `[C]`. **Its old rights come back too** `[C]`: after a rollback, an archive with the
+  same ids and no rights line gives a BO whose actions, fields, system fields and tabs are closed to whom they were before
+  (after `delete-business-object` - `[I]`). **Only the BO itself comes back** `[C]`:
   `delete-business-object` also deleted the menu items that open it, removed every `BO` field of another BO that
   pointed at it (its records keep the stored ids, no read shows them) and dropped it from every composite's
   sources; none of that returns with the BO — an archive that needs them carries those menu items, fields and
@@ -4878,7 +5385,7 @@ What a group line of the archive does to the stand's groups:
   (`verify-business-object-group-code` checks only that it is free) `[C]`: an archive with that code then puts
   its BO into the group. It is one-way — `code: null` is refused, so the group can never
   be code-less again. A group created now always gets a code `Gruppa__N`.
-- **An import never deletes a group** `[I]` (the import client has no delete path, above): an archive without
+- **An import never deletes a group** `[I]` (nothing on the import screen offers it): an archive without
   a group's line leaves it in place; only a rollback removes a group, and only one that import CREATED.
 
 ### Moving a system to another company or stand — what does not carry over by itself `[C]`
@@ -4915,8 +5422,12 @@ through the API»); a code for a `TAB_GROUP` or any field (`save-business-field-
 a system field (§5i «System fields»); a SIGNATURE's phone and mass print form (§5i «The SIGNATURE widget»);
 deleting a stray print-form copy (§5i «Print forms»); removing a card tab — `boTabs` only adds (§5k);
 clearing a messenger link field (§5k); calendar event titles (§5l); «Зависимость от» / «Внутреннее поле» of a
-`BO` field (§5h «С фильтром» и «Зависимость полей»). Deleting a field or a tab is the constructor's job
-(R1); company settings that never travel (OTP department, Google Maps key, messenger BO / user lists) are set
+`BO` field (§5h «С фильтром» и «Зависимость полей»). Deleting a tab is the constructor's job
+(R1); a field may also be deleted by the import: an archive has no key for it `[I]`, but the import screen lists the
+fields of the BO that the archive lacks ("Поля, которых нет в пакете", each "Не удалять" by default) and whoever applies
+the archive may switch them to "Удалить" (`MYBPM-UI-API.md` §5) `[C]` - so tell the user which fields your archive leaves
+out on purpose. A rights-only package (§7) takes from the holders it names every right in the company beyond its lines `[C]`.
+Company settings that never travel (OTP department, Google Maps key, messenger BO / user lists) are set
 on their «Настройки» pages (§5n).
 
 ---
@@ -6435,6 +6946,24 @@ F-yesMethod-K-FIX-T-ConfirmForm                            метод Да      
 F-title-K-FIX-T-ConfirmForm                                заголовок                              () → Text/String
 ```
 
+**A report** (value kind "Аналитика", `ReportRefCode`; the stand's report codes are `REPORT_LIST` of the IDE) `[C]` - a script
+cannot read its rows, it makes a link to its xlsx:
+
+```text
+F-<column code>-K-DYN-S-report_columns                     a column of the report                 () → ReportColumn/ReportColumnRefCode
+F-createColumnFilter-K-FIX-T-ReportColumnRefCode           #фильтр (on a column)                  (filterValue:Object) → Filter/AbstractFilter
+F-createReportGenerationUrl-K-FIX-T-ReportRefCode          #создать ссылку на формирование отчета () → Object/ScriptReportUrlGenerator
+F-filter-K-FIX-T-ScriptReportUrlGenerator                  Фильтр                                 () → Filter/AbstractFilter
+F-setOrderForColumn-K-FIX-T-ScriptReportUrlGenerator       #задать сортировку                     (order:EnumRef/ReportFilterSortType, columnRef:ReportColumn/ReportColumnRefCode) → —
+F-generateOperativeReportLink-K-FIX-T-ScriptReportUrlGenerator #сгенерировать ссылку              () → Text/String
+```
+
+The constant: `{"type":"ExprValue","exprValueType":"CONST","constType":"ReportRefCode","valueType":{"type":"Report","baseType":"ReportRefCode","isArray":false,"reportCode":"<code>"},"reportCode":"<code>"}`.
+Keep the generator in a variable; `<variable>.Фильтр = <column>.#фильтр(<value>)` (an option or a text), `#задать сортировку` is a
+statement without a right side, the text of the link is `#сгенерировать ссылку`. The filter acts on the total too. The link opens
+**for an administrator only** (anyone else gets «access denied») and leads to the address set in the stand's own settings. Give
+it out as text, not in a LINK field: a click on such a field does not load the file `[I]`.
+
 `Object/ElectronicColorPalette`
 ```text
 F-blue-K-FIX-T-ElectronicColorPalette                      Синий (0..255)                         () → Number/BigDecimal
@@ -7232,8 +7761,9 @@ Archive:
 2. `0000001.mybpm` is JSONL — never parse the whole member.
 3. An export contains only what was selected, and only as of that moment.
 4. Import MERGES: to unset something write the flag `false`, never drop the key.
-5. An `AccessStructDto` REPLACES the stand rights, group ids included (`G-<id>` of the target stand); an
-   archive without it leaves them alone, it does not wipe `orgUnitIds` (§8).
+5. An `AccessStructDto` REPLACES the stand rights, and a unit it names without a unit line is dropped. An archive without it
+   keeps the BO's own rights, but **opens to everyone every tab and system field of its BO line**, and a menu line without
+   `chosenAccessRight: true` opens its item; the analysis is silent and a rollback does not give it all back (§8, §5e) `[C]`.
 6. A group line WITHOUT `code` renames one fixed stand group and all BOs land there; groups are matched
    by `code`, never by name (§0.3, §8). Rollback does not undo the rename.
 7. `removeType: STRIKETHROUGH` is on every field and means nothing.
@@ -7332,6 +7862,12 @@ Scripts:
     print form (forms are matched by `newId`, which every export renews), clears a SIGNATURE's phone and never
     brings back `massPrintFormCodes`; a rollback of it adds yet another print-form copy (0.13 «SIGNATURE
     round-trips», «Print forms»; `MYBPM-UI-API.md` §5 «Rollback trap»).
+41. **The rollback of an import can DELETE living users and groups** `[C]` — those whose `Person` / `PersonGroup` line has
+    neither the source `ACCESS_RIGHTS` nor `SETTINGS` (an ordinary export writes such lines for a user in a script constant or a
+    default value). Read the rollback preview first (§8 "Unit lines").
+42. **One value of the wrong kind and the whole archive line is gone, in silence** `[C]` — a list for a map, an unknown member of
+    a fixed set, a word for a number. A rights line lost this way leaves a new BO open to everyone. After the apply compare what the
+    stand holds with the lines you sent (§8 "One value of the wrong kind").
 
 Records (Excel): the traps of that format live in `MYBPM-UI-API.md` §11 (8 — numeric cells, 9 — header
 detection, 10 — never index columns by position, 13 — the SINGLE-side link column) and are not renumbered
@@ -7356,12 +7892,12 @@ here; the rules themselves are §0X.4.
   constructor, export, re-import onto a copy, open «Добавить» and read the draft value.
 - `[U]` A key that sets the order of dictionary rows in a dropdown (0.5b) — check: ship rows with an `orderIndex`
   at the line level, open the dropdown.
-- `[U]` Whether a re-import UNWIRES a hook it omits / nulls in `workScripts`, or REMOVES a local method it
-  drops from `methodScriptIds` — check: re-import so, read `load-bo-scripts` and `list-local-methods`.
+- `[U]` Whether a re-import REMOVES a local method it drops from `methodScriptIds` — check: re-import so, read
+  `list-local-methods`.
 - `[U]` A process's local methods in `methodScriptIds` of `BoProcessVersionsStructDto` — check: create one with
   `bo-process-editor/create-local-method` `P {boProcessId, methodName}`, call it from a Script figure, export.
-- `[U]` Form timers: whether they fire, and their keys in the typed struct — check: arm `createTimer` 1 min on a
-  DEV process, watch `load-process-steps`; export and read the `FigureFormStruct`.
+- `[U]` What a due Form timer does (`createTimer` 1 min: the Form stands on, no notification) — check: an arrow out of the
+  Form's slot `timerCreate`, then `load-process-steps`.
 - `[U]` Renaming a global or local method (same `scriptId`, new `methodName`) — check: re-import so, run
   `translate-script` on a caller.
 - `[U]` Whether a re-import with another `parentMenuItemCode` moves an existing menu item, and what
