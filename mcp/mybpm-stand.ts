@@ -37,6 +37,7 @@ import { inflateRawSync } from "node:zlib";
 import { unzip, zip } from "../tools/zip.ts";
 import { cellOf as cellRuleOf, cellTable, loneColsOf, maxColsOf, minColsOf, rowsOf, type CellRule } from "../tools/cell-table.ts";
 import { lintScript } from "../tools/lint-script.js";
+import { defaultsNote, flagsByDefault, rightByDefault, type RightsTarget } from "../tools/script-overrides.ts";
 import ICONS from "../tools/menu-icons.json";
 import { PAGE_HTML } from "./accounts-page.ts";
 
@@ -1832,7 +1833,7 @@ async function addFields(s: Stand, boId: string, specs: FieldSpec[], window?: bo
 const fieldRows = async (s: Stand, bo: any) => Promise.all((bo.formFields ?? []).map(async (f: any) => clean({ fieldId: f.fieldId,
   code: f.widgetType && f.code == null ? await widgetCode(s, bo.id, f) : f.code, label: f.label, type: fieldType(f), tabId: f.tabId,
   grid: f.gridPosition && [f.gridPosition.x, f.gridPosition.y, f.gridPosition.cols, f.gridPosition.rows].join("/"),
-  required: f.isRequired || undefined, column: f.tableColToShow ? f.tableColOrderIndex ?? true : undefined })));
+  ...flagsByDefault(f), column: f.tableColToShow ? f.tableColOrderIndex ?? true : undefined })));
 
 /** Set the registry columns of a BO to `want` (codes, fieldIds or labels, in order; every other field leaves the registry) or,
  *  without it, renumber the columns 0, 1, 2 … in their current order when a delete left a gap or an add a repeat — the UI's
@@ -2878,17 +2879,17 @@ function menuLabelNote(name: string, type: string): string[] {
   return n > max ? [`«${name}»: ${n} characters — the sidebar shows about ${max} before «…» (UI-API §4 «Menu in the UI»); a shorter name reads whole`] : [];
 }
 
-type RightsAt = { what: string; boId?: string; fields: any[]; actions: string[]; load: () => Promise<any>;
+type RightsAt = { what: string; target: RightsTarget; boId?: string; fields: any[]; actions: string[]; load: () => Promise<any>;
   save: (group: any) => Promise<unknown>; flag?: (on: boolean) => unknown; flagNow?: () => Promise<boolean> };
 
-const menuAt = (s: Stand, id: string): RightsAt => ({ what: `menu item ${id}`, fields: [], actions: ["view"],
+const menuAt = (s: Stand, id: string): RightsAt => ({ what: `menu item ${id}`, target: "menu", fields: [], actions: ["view"],
   load: () => s.call(MENU_ + "load-access-group", { menuItemId: id }),
   save: (g) => s.call(MENU_ + "save-access-group", { menuItemId: id }, g),
   flag: (on) => s.call(MENU_ + "save-menu-item-chosen-access-right", { menuItemId: id, chosenAccessRight: on }) });
 
 function tabAt(s: Stand, boId: string, fields: any[], group: any, tab: any, boCode = boId): RightsAt {
   const fieldId = group.fieldId, tabId = tab.id, key = { businessObjectId: boId, fieldId, tabId };
-  return { what: `tab «${tab.label}» of ${boCode}`, boId, fields, actions: ["view"],
+  return { what: `tab «${tab.label}» of ${boCode}`, target: "tab", boId, fields, actions: ["view"],
     load: () => s.call(BO_ + "load-field-tab-access-group", key),
     save: (g) => s.call(BO_ + "save-field-tab-access-group", {}, { ...key, accessGroup: g }),
     flag: (on) => s.call(BO_ + "save-bo-field-tab-chosen-access-right", { boId, fieldId, tabId, chosenAccessRight: on }),
@@ -2897,7 +2898,7 @@ function tabAt(s: Stand, boId: string, fields: any[], group: any, tab: any, boCo
 
 function fieldAt(s: Stand, boId: string, fields: any[], f: any, boCode = boId): RightsAt {
   const key = { businessObjectId: boId, fieldId: f.fieldId };
-  return { what: `field «${nameOf(f)}» of ${boCode}`, boId, fields, actions: ["view", "edit"],
+  return { what: `field «${nameOf(f)}» of ${boCode}`, target: "field", boId, fields, actions: ["view", "edit"],
     load: () => s.call(BO_ + "load-field-access-group", key),
     save: (g) => s.call(BO_ + "save-field-access-group", {}, { ...key, accessGroup: g }),
     flag: (on) => s.call(BO_ + "save-bo-field-chosen-access-right", { boId, fieldId: f.fieldId, chosenAccessRight: on }),
@@ -2905,7 +2906,7 @@ function fieldAt(s: Stand, boId: string, fields: any[], f: any, boCode = boId): 
 }
 
 function boAt(s: Stand, boId: string, fields: any[], boCode?: string): RightsAt {
-  return { what: `BO ${boCode ?? boId}`, boId, fields, actions: BO_ACTIONS,
+  return { what: `BO ${boCode ?? boId}`, target: "bo", boId, fields, actions: BO_ACTIONS,
     load: () => s.call(BO_ + "load-access-group", { businessObjectId: boId }),
     save: (g) => s.call(BO_ + "save-access-group", {}, { businessObjectId: boId, accessGroup: g }),
     // the UI only ever turns a BO's lock ON (portion save); a portion with false is ignored, and no other call exists
@@ -3057,13 +3058,20 @@ async function rightsWant(s: Stand, spec: any, fields: any[]) {
 }
 const rightsKey = (r: any) => JSON.stringify(typeof r === "string" ? r : { ...r, groups: r.groups?.slice().sort(), persons: r.persons?.slice().sort(), departments: r.departments?.slice().sort(), fromFields: r.fromFields?.slice().sort() });
 
-/** Save the actions of `set` on a target, flip «выборочно» (chosenAccessRight) to match, re-read and compare. */
-async function rightsSave(s: Stand, at: RightsAt, set: Record<string, any>, dryRun = false) {
+/** A spec as rights_read answers it, {default: spec}, is the spec itself. */
+const specOf = (spec: any) => spec && typeof spec === "object" && Object.keys(spec).join() === "default" ? spec.default : spec;
+/** The rights of a target as an answer gives them: what a script may override is marked as a default. */
+const rightsRow = (at: RightsAt, group: any, actions = at.actions) =>
+  Object.fromEntries(actions.map((k) => [k, rightByDefault(at.target, k, rightsOf(group[k], at.fields))]));
+
+/** Save the actions of `given` on a target, flip «выборочно» (chosenAccessRight) to match, re-read and compare. */
+async function rightsSave(s: Stand, at: RightsAt, given: Record<string, any>, dryRun = false) {
+  const set = Object.fromEntries(Object.entries(given).map(([k, spec]) => [k, specOf(spec)]));
   const bad = Object.keys(set).filter((k) => !at.actions.includes(k));
   if (bad.length) throw new Error(`${at.what} has no action ${bad.join(", ")} — it takes ${at.actions.join(", ")}`);
   const cur = await at.load(), next = structuredClone(cur);
   for (const [k, spec] of Object.entries(set)) next[k] = await rightsApply(s, cur[k], spec, at);
-  const was = Object.fromEntries(Object.keys(set).map((k) => [k, rightsOf(cur[k], at.fields) ?? "all"])); // who had it: nobody is dropped without a word
+  const was = Object.fromEntries(Object.keys(set).map((k) => [k, rightByDefault(at.target, k, rightsOf(cur[k], at.fields) ?? "all")])); // who had it: nobody is dropped without a word
   if (dryRun) return { what: at.what, dryRun: true, was, body: Object.fromEntries(Object.keys(set).map((k) => [k, next[k]])) };
   await at.save(next);
   const want = Object.fromEntries(await Promise.all(Object.entries(set).map(async ([k, spec]) => [k, await rightsWant(s, spec, at.fields)])));
@@ -3081,7 +3089,7 @@ async function rightsSave(s: Stand, at: RightsAt, set: Record<string, any>, dryR
   for (let i = 0; at.flag && at.flagNow && i < 3 && (await at.flagNow()) !== on; i++) { await sleep(1500); await at.flag(on); }
   return { what: at.what, chosenAccessRight: at.flag ? on || (kept ? "stays on" : false) : undefined,
     note: kept ? "every action is «all» again, but a BO's «выборочно» lock cannot be turned off through the API (the UI never does it either) — it only marks the BO [I]" : undefined,
-    was, rights: Object.fromEntries(at.actions.map((k) => [k, rightsOf(after[k], at.fields)])), mismatch };
+    was, rights: rightsRow(at, after), mismatch };
 }
 
 // ── menu (UI-API R6, §4) and record filters (§4 «Record filters») ──
@@ -3352,7 +3360,7 @@ const tools: Tool[] = [
           if (String(b.name).toLowerCase().includes(q)) hits.push({ id: b.id, name: b.name, boCategory: b.boCategory, group: g.name });
       return hits;
     } },
-  { name: "bo_read", description: "One BO's structure as a compact summary: header (id, code, name, category, kind, card tabs) and one row per field — fieldId, code, label, type (field type, widget or native), tabId, grid x/y/cols/rows, refBoId, required, registry column. `raw: true` returns the whole DTO of load-business-object-by-id instead.",
+  { name: "bo_read", description: "One BO's structure as a compact summary: header (id, code, name, category, kind, card tabs) and one row per field — fieldId, code, label, type (field type, widget or native), tabId, grid x/y/cols/rows, refBoId, requiredByDefault, readonlyByDefault, registry column. `raw: true` returns the whole DTO of load-business-object-by-id instead (isRequired, isReadonly there are the same defaults). " + defaultsNote("flag"),
     props: { boId: { type: "string" }, code: { type: "string" }, raw: { type: "boolean" } },
     run: async (a) => {
       const s = stand(a);
@@ -3362,7 +3370,7 @@ const tools: Tool[] = [
         hasScript: bo.hasScript, boTabs: bo.boTabs, fields: await Promise.all((bo.formFields ?? []).map(async (f: any) => ({
           fieldId: f.fieldId, code: f.widgetType && f.code == null ? await widgetCode(s, bo.id, f) : f.code, label: f.label, type: fieldType(f), archetype: f.boFieldArchetype,
           tabId: f.tabId, grid: f.gridPosition && [f.gridPosition.x, f.gridPosition.y, f.gridPosition.cols, f.gridPosition.rows].join("/"),
-          refBoId: f.refBoId, required: f.isRequired || undefined, column: f.tableColToShow ? f.tableColOrderIndex ?? true : undefined }))) });
+          refBoId: f.refBoId, ...flagsByDefault(f), column: f.tableColToShow ? f.tableColOrderIndex ?? true : undefined }))) });
     } },
   { name: "persons_find", description: "Users of the company by a piece of name or e-mail (v2/org-unit/load-filtered-persons-v2; the stand's search does not match e-mails, so a filter with «@» reads the whole list and matches the e-mail here): id, name, email, groups. The id is what a Person field or a rights subject takes.",
     props: { filter: { type: "string" }, limit: { type: "number" } }, required: ["filter"],
@@ -3495,7 +3503,7 @@ const tools: Tool[] = [
         throw new Error(`${e.message} — the BO ${id} («${created.name}») EXISTS on the stand: finish it with bo_fields_save, or bo_delete it`);
       }
     } },
-  { name: "bo_fields_save", write: true, description: "Change the fields of an existing BO: `add` new ones (laid out below the form, or on tabs — as in bo_create), `edit` existing ones (only the keys you pass are applied: editedFields, trap 53), `delete` by fieldId (an import never deletes a field — this is the way; a script that names the field stops compiling), `columns` = the registry in order. Edits and deletions go in one save, additions in a second, the registry order in a third; after a change of the layout the BO is run through the form lint as in bo_create («layout lint: …» and «field type: …» in notes). Ask the user first.",
+  { name: "bo_fields_save", write: true, description: "Change the fields of an existing BO: `add` new ones (laid out below the form, or on tabs — as in bo_create), `edit` existing ones (only the keys you pass are applied: editedFields, trap 53), `delete` by fieldId (an import never deletes a field — this is the way; a script that names the field stops compiling), `columns` = the registry in order. Edits and deletions go in one save, additions in a second, the registry order in a third; after a change of the layout the BO is run through the form lint as in bo_create («layout lint: …» and «field type: …» in notes). `required` and `readonly`: " + defaultsNote("flag") + " Ask the user first.",
     props: { boId: { type: "string" }, code: { type: "string", description: "The BO code instead of boId" },
       add: { type: "array", items: FIELD_SPEC },
       edit: { type: "array", items: { type: "object", required: ["fieldId"], properties: {
@@ -4305,7 +4313,7 @@ const tools: Tool[] = [
     } },
 
   // 13a. access rights (R5)
-  { name: "rights_read", description: "Who may do what (R5): the rights of a BO (actions all, view, edit, create, delete, archive, export, duplicate, add), of one field (view, edit), of one tab (view) or of a menu item (view). Each action reads \"all\" (everyone), \"nobody\" or its subjects: groups, persons, departments (names), author («Автор (инициатор)» — the records a user created), participants («Участники»), fromFields (Person fields whose person sees the record), other (untested author flags: Head, Employees, Department…). An admin always sees everything whatever this says. `subjects: true` adds what may be granted: groups, users and departments of the company, the BO's Person fields.",
+  { name: "rights_read", description: "Who may do what (R5): the rights of a BO (actions all, view, edit, create, delete, archive, export, duplicate, add), of one field (view, edit), of one tab (view) or of a menu item (view). Each action reads \"all\" (everyone), \"nobody\" or its subjects: groups, persons, departments (names), author («Автор (инициатор)» — the records a user created), participants («Участники»), fromFields (Person fields whose person sees the record), other (untested author flags: Head, Employees, Department…). A right a script may override reads {default: <right>}. " + defaultsNote("right") + " An admin passes every right, but a field a script hides is not shown to an admin either. `subjects: true` adds what may be granted: groups, users and departments of the company, the BO's Person fields.",
     props: { boId: { type: "string" }, code: { type: "string", description: "The BO code instead of boId" },
       field: { type: "string", description: "A field (code, fieldId or label) — its rights instead of the BO's" },
       tab: { type: "string", description: "A tab (id, code or label) of any TAB_GROUP of the BO — its rights" },
@@ -4313,7 +4321,7 @@ const tools: Tool[] = [
       subjects: { type: "boolean" } },
     run: async (a) => {
       const s = stand(a), at = await rightsAt(s, a), g = (await at.load()) ?? {};
-      const out: any = { what: at.what, rights: Object.fromEntries(at.actions.map((k) => [k, rightsOf(g[k], at.fields)])) };
+      const out: any = { what: at.what, rights: rightsRow(at, g) };
       if (a.subjects) {
         const units = await orgUnits(s, "");
         out.groups = units.filter((u) => u.type === "GROUP").map((u) => ({ id: u.id, name: u.name }));
@@ -4324,7 +4332,7 @@ const tools: Tool[] = [
       }
       return clean(out);
     } },
-  { name: "rights_save", write: true, description: "Set who may do what (R5) on a BO, a field, a tab or a menu item — target as in rights_read. `set` = {<action>: spec}; only the actions you pass change. Spec: \"all\" (everyone), \"nobody\" (an admin still sees everything), or {groups: [name|id], persons: [e-mail|name|id], departments: [name|id], author: true, participants: true, fromFields: [Person field code]} — the action's subjects become EXACTLY these (anything else is removed; `was` in the answer = who had the changed actions before). Groups go in through orgUnitToAdd/orgUnitToDelete (trap 3), the null author block is built (trap 2), then «выборочно» (chosenAccessRight) is switched on while any action is not \"all\" and off otherwise (a BO's lock only turns on); read back and compared → `mismatch` rows. Hidden is not secret: the API still returns a hidden field or tab to a script. A system tab is closed with tab + {view: \"nobody\"}. Ask the user first; `dryRun: true` shows the bodies only.",
+  { name: "rights_save", write: true, description: "Set who may do what (R5) on a BO, a field, a tab or a menu item — target as in rights_read. `set` = {<action>: spec}; only the actions you pass change. Spec: \"all\" (everyone), \"nobody\" (the right never stops an admin), or {groups: [name|id], persons: [e-mail|name|id], departments: [name|id], author: true, participants: true, fromFields: [Person field code]} — the action's subjects become EXACTLY these (anything else is removed; `was` in the answer = who had the changed actions before). Groups go in through orgUnitToAdd/orgUnitToDelete (trap 3), the null author block is built (trap 2), then «выборочно» (chosenAccessRight) is switched on while any action is not \"all\" and off otherwise (a BO's lock only turns on); read back and compared → `mismatch` rows. " + defaultsNote("right") + " The answer marks them {default: <right>}; `set` takes that form too. Hidden is not secret: the API still returns a hidden field or tab to a script. A system tab is closed with tab + {view: \"nobody\"}. Ask the user first; `dryRun: true` shows the bodies only.",
     props: { boId: { type: "string" }, code: { type: "string" }, field: { type: "string" }, tab: { type: "string" },
       menuItemId: { type: "string" }, menu: { type: "string" },
       set: { type: "object", description: "{view: \"all\" | \"nobody\" | {groups, persons, departments, author, participants, fromFields}, edit: …}" },

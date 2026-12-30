@@ -1,5 +1,6 @@
 /** Tests of the links between reference files and of the form lint cut out of the document (tools/docs.ts). Run: bun test ./tools/docs.test.ts (part of mise test). */
 import { expect, test } from "bun:test";
+import { SCRIPT_OVERRIDES, defaultsNote, overridesTable, withOverrides } from "./script-overrides.ts";
 import { LINKS_BEGIN, docText, lintBlocks, lintCrashLine, lintOf, sectionRefs, withLinks, withoutLinks, type SectionIndex } from "./docs.ts";
 
 const IMP = "MYBPM-IMPORTS.md", UI = "MYBPM-UI-API.md";
@@ -61,4 +62,20 @@ test("a crash of the lint names its line of the document, in whichever block it 
 });
 test("the document's own lint has both functions", async () => {
   expect(lintBlocks(await docText(IMP)).map((b) => b.text.split("(")[0])).toEqual(["function lintArchive", "function lintReports", "function lintKinds"]);
+});
+
+test("both documents and the tool descriptions name every setting a script may override", async () => {
+  for (const doc of [IMP, UI] as const) expect((await docText(doc)).split(overridesTable()).length).toBe(2);
+  const server = await Bun.file(`${import.meta.dir}/../mcp/mybpm-stand.ts`).text();
+  for (const [tool, kind] of [["rights_read", "right"], ["rights_save", "right"], ["bo_read", "flag"], ["bo_fields_save", "flag"]] as const) {
+    const line = server.split("\n").find((l) => l.includes(`{ name: "${tool}",`));
+    expect(line).toContain(`defaultsNote("${kind}")`);
+    for (const o of SCRIPT_OVERRIDES) if (o[kind]) expect(defaultsNote(kind)).toContain(o.by.replaceAll("`", ""));
+  }
+});
+test("a stale table is made anew, a text without one is left alone", () => {
+  const table = overridesTable(), stale = table.replace("| VIEW right of a tab |", "| old |");
+  expect(withOverrides(`a\n${stale}\nb`)).toBe(`a\n${table}\nb`);
+  expect(withOverrides("a")).toBe("a");
+  expect(() => withOverrides(table.slice(0, 200))).toThrow("lacks");
 });

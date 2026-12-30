@@ -34,7 +34,7 @@ and the links at the top of each file open the files that hold the sections it n
 - `references/13-5d-scripts-inside-archive-boscriptversionsstructdto.md`: 5d. Scripts inside the archive (BoScriptVersionsStructDto + ScriptDefStructDto) [C]; ScriptDefStructDto = a Part II script minus the clipboard envelope; The reverse works too: an archive CREATES scripts on import [C]
 - `references/14-5e-sidebar-menu-items-inside.md`: 5e. Sidebar menu items inside the archive (MenuItemStructDto) [C]
 - `references/15-6-references-between-bos.md`: 6. References between BOs; Person reference; Built-in BOs
-- `references/16-7-access-rights-inside-archive.md`: 7. Access rights inside the archive (AccessStructDto); A rights-only package (HolderAccessSliceDto)
+- `references/16-7-access-rights-inside-archive.md`: 7. Access rights inside the archive (AccessStructDto); Defaults a script may override; A rights-only package (HolderAccessSliceDto)
 - `references/17-8-what-import-does.md`: 8. What import does; Re-import of the same ids; BO groups on import; Moving a system to another company or stand; Part II
 - `references/18-0S-cookbook-produce-pasteable-script.md`: 0S. COOKBOOK; 0S.1 The artefact; 0S.2 Algorithm; 0S.2a House style; 0S.3 The envelope; 0S.4 Ids; 0S.5 Statements; 0S.6 Expressions; 0S.7 Reading and writing data; 0S.8 The actId catalogue; 0S.9 Thirteen rules; 0S.10 Worked example; 0S.11 Self-check before shipping; 0S.12 Delivering the file
 - `references/19-9-script-json-envelope.md`: 9. Script JSON envelope
@@ -61,7 +61,7 @@ hand the file over. Never answer with a description to rebuild by hand in the co
 
 ## Is this copy the latest? — once per conversation, first
 
-This copy of the skill is version **1.5.92**. Before the first answer of a conversation:
+This copy of the skill is version **1.5.93**. Before the first answer of a conversation:
 
 - the `mybpm-stand` MCP tools connected → nothing to fetch: the server compares itself with the latest
   release, and its first answer (and every `stand_list`) carries a «NOTE for the assistant» when a newer one is

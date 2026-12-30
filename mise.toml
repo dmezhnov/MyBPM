@@ -57,13 +57,14 @@ for (const doc of Object.keys(DOCS) as Doc[]) { await Bun.write(doc, await docTe
 '''
 
 [tasks.skills-gen]
-description = "Generate what a skill ships beside its reference files: skills/mybpm-imports/scripts/lint-archive.js = the lint functions of MYBPM-IMPORTS.md (lintArchive of 0.10, lintReports of 0.10b, lintKinds of 0.10c) inside the wrapper tools/lint-archive-cli.js, lint-script.js beside it = tools/lint-script.js inside tools/lint-script-cli.js, the routing table of each SKILL.md (one line per reference file with its headings), and the link block at the top of each reference file (the files that hold the sections its text names)"
+description = "Generate what a skill ships beside its reference files: skills/mybpm-imports/scripts/lint-archive.js = the lint functions of MYBPM-IMPORTS.md (lintArchive of 0.10, lintReports of 0.10b, lintKinds of 0.10c) inside the wrapper tools/lint-archive-cli.js, lint-script.js beside it = tools/lint-script.js inside tools/lint-script-cli.js, the routing table of each SKILL.md (one line per reference file with its headings), the link block at the top of each reference file (the files that hold the sections its text names), and the table of the settings a script may override (tools/script-overrides.ts) in both documents"
 shell = "bun -e"
 run = '''
 import { DOCS, docText, lintSource, referenceFiles, referencesTable, sectionIndex, withLinks, withTable, type Doc } from "./tools/docs.ts";
+import { withOverrides } from "./tools/script-overrides.ts";
 const index = await sectionIndex();
 for (const [doc, name] of Object.entries(DOCS) as [Doc, string][]) {
-  for (const r of referenceFiles(doc)) await Bun.write(r, withLinks(await Bun.file(r).text(), r.split("/").pop()!, doc, index));
+  for (const r of referenceFiles(doc)) await Bun.write(r, withLinks(withOverrides(await Bun.file(r).text()), r.split("/").pop()!, doc, index));
   const f = `skills/${name}/SKILL.md`;
   await Bun.write(f, withTable(await Bun.file(f).text(), await referencesTable(doc)));
 }
@@ -275,7 +276,7 @@ const all = lines.split("\n").filter(Boolean), cutAt = Math.ceil(all.length / 2)
 await Bun.write("dist/mcp-test/two-part.mybpm.zip", zip([{ name: "data-two/0000001.mybpm", data: enc.encode(all.slice(0, cutAt).join("\n") + "\n") },
   { name: "data-two/0000002.mybpm", data: enc.encode(all.slice(cutAt).join("\n") + "\n") }]));
 const { Script } = await import("./tools/script-builder.ts");
-const { judge, mockStand, runParts } = await import("./tools/mcp-steps.ts"), { importModeParts } = await import("./tools/import-mode-steps.ts");
+const { judge, mockStand, runParts } = await import("./tools/mcp-steps.ts"), { importModeParts } = await import("./tools/import-mode-steps.ts"), { overrideSteps } = await import("./tools/script-override-steps.ts");
 const firstPort = 18000 + 2 * Math.floor(Math.random() * 500);
 // one runtime's whole cycle on its own mock stand, home and secrets file, so node and bun run at the same time; answers the number of failures
 const cycle = async (rt: string, n: number): Promise<number> => {
@@ -327,7 +328,7 @@ const steps: [string, unknown, (r: any) => boolean][] = [
     { label: "E-mail", type: "INPUT_TEXT", code: "email", cols: 7 }, { label: "Статус", type: "DROPDOWN_SINGLE", code: "status", options: ["Новый", "В работе"] },
     { label: "Заметки", type: "TEXTAREA", code: "notes", tab: "Детали" }, { label: "Открыть", type: "BUTTON", code: "btn_open", url: "https://example.com", tab: "Детали" }] },
     (r) => r.code === "mcp_probe_client" && r.name === "MCP probe client" && r.fields.length === 7 && r.window.w === 12 && r.window.h === 26
-      && r.fields[0].column === 0 && r.fields[0].required && r.fields[1].grid === "0/3/8/3" && r.fields[2].grid === "8/3/7/3"
+      && r.fields[0].column === 0 && r.fields[0].requiredByDefault && r.fields[1].grid === "0/3/8/3" && r.fields[2].grid === "8/3/7/3"
       && r.fields[4].type === "TAB_GROUP" && r.fields[4].code === "tabs" && r.fields[4].grid === "0/9/15/12"
       && r.fields[5].tabId && r.fields[5].grid === "0/0/15/6" && r.fields[6].code === "btn_open" && r.fields[6].grid === "0/6/15/3"],
   ["bo_fields_save", { code: "mcp_probe_client", edit: [{ fieldId: "@bo_create.fields.1.fieldId", label: "Мобильный" }], delete: ["@bo_create.fields.3.fieldId"],
@@ -590,11 +591,11 @@ const steps: [string, unknown, (r: any) => boolean][] = [
   // rights (R5): BO, tab, field, menu item; exact subjects, «выборочно» follows, a «Системные» tab closed by bo_create
   ["rights_read", { code: "mcp_probe_records", subjects: true }, (r) => r.rights.view === "all" && r.rights.add === "all" && r.groups.some((g: any) => g.name === "Менеджеры") && r.persons.length === 1],
   ["rights_save", { code: "mcp_probe_records", set: { view: { groups: ["Менеджеры"], persons: ["admin@mock"], author: true }, edit: "nobody" } },
-    (r) => !r.mismatch?.length && r.chosenAccessRight === true && r.rights.view.groups[0] === "Менеджеры" && r.rights.view.persons[0] === "Mock Admin" && r.rights.view.author && r.rights.edit === "nobody"],
+    (r) => !r.mismatch?.length && r.chosenAccessRight === true && r.rights.view.groups[0] === "Менеджеры" && r.rights.view.persons[0] === "Mock Admin" && r.rights.view.author && r.rights.edit.default === "nobody"],
   ["rights_save", { code: "mcp_probe_records", set: { view: { persons: ["admin@mock"] } } }, (r) => !r.mismatch?.length && !r.rights.view.groups && !r.rights.view.author],
   ["rights_save", { code: "mcp_probe_records", set: { view: { groups: ["Нет такой"] } } }, (r) => /no group «Нет такой»/.test(r)],
   ["rights_save", { code: "mcp_probe_records", set: { look: "all" } }, (r) => /has no action look/.test(r)],
-  ["rights_save", { code: "mcp_probe_records", tab: "Детали", set: { view: "nobody" } }, (r) => r.rights.view === "nobody" && /tab «Детали»/.test(r.what) && r.chosenAccessRight === true],
+  ["rights_save", { code: "mcp_probe_records", tab: "Детали", set: { view: "nobody" } }, (r) => r.rights.view.default === "nobody" && /tab «Детали»/.test(r.what) && r.chosenAccessRight === true],
   // trap 108: for a while after a portion save the stand drops an edit of a field just added and knows no tab just added —
   // the tools wait it out (the mock's window is MOCK_SETTLE_MS); an edit the stand does not keep (a tab group's default) is a note
   ["bo_create", { group: "Бизнес-объект", name: "MCP probe settle", code: "mcp_probe_settle", window: false, fields: [
@@ -603,7 +604,7 @@ const steps: [string, unknown, (r: any) => boolean][] = [
   ["bo_fields_save", { code: "mcp_probe_settle", edit: [{ fieldId: "@bo_fields_save.added.0.fieldId", label: "Окно 2" }] },
     (r) => r.fields.some((f: any) => f.label === "Окно 2") && !(r.notes ?? []).some((n: string) => /not kept/.test(n))],
   ["bo_fields_save", { code: "mcp_probe_settle", add: [{ label: "Три", type: "INPUT_TEXT", code: "three", tab: "Третья" }] }, (r) => r.added.length === 2],
-  ["rights_save", { code: "mcp_probe_settle", tab: "Третья", set: { view: "nobody" } }, (r) => r.rights.view === "nobody"],
+  ["rights_save", { code: "mcp_probe_settle", tab: "Третья", set: { view: "nobody" } }, (r) => r.rights.view.default === "nobody"],
   ["bo_read", { code: "mcp_probe_settle", raw: true }, (r) => r.formFields[0].type === "TAB_GROUP" && r.formFields[0].tabs[0].isDefault === true],
   ["bo_fields_save", { code: "mcp_probe_settle", edit: [{ fieldId: "@bo_read.formFields.0.fieldId", set: { tabs: [
     { id: "@bo_read.formFields.0.tabs.0.id", label: "Первая", isDefault: false }, { id: "@bo_read.formFields.0.tabs.1.id", label: "Вторая", isDefault: true }] } }] },
@@ -612,16 +613,16 @@ const steps: [string, unknown, (r: any) => boolean][] = [
   ["bo_fields_save", { code: "mcp_probe_settle", edit: [{ fieldId: "@bo_read.formFields.0.fieldId", set: { tabs: [
     { id: "@bo_read.formFields.0.tabs.0.id", label: "Первая" }, { id: "@bo_read.formFields.0.tabs.1.id", label: "Вторая" }, { id: "SETTLETAB0000001", label: "Четвёртая", isDefault: false }] } }] },
     (r) => !(r.notes ?? []).some((n: string) => /not kept/.test(n))],
-  ["rights_save", { code: "mcp_probe_settle", tab: "Четвёртая", set: { view: "nobody" } }, (r) => r.rights.view === "nobody"],
+  ["rights_save", { code: "mcp_probe_settle", tab: "Четвёртая", set: { view: "nobody" } }, (r) => r.rights.view.default === "nobody"],
   // a nested table's column widths are percents: a sum ≥ 100 leaves the columns without one no width — a note
   ["bo_fields_save", { code: "mcp_probe_settle", add: [{ label: "Связи", type: "BO", code: "links", refBoId: "@bo_create.id", viewType: "TABLE" }] }, (r) => r.added.length === 1],
   ["bo_fields_save", { code: "mcp_probe_settle", edit: [{ fieldId: "@bo_fields_save.added.0.fieldId", set: { boFieldRefs: [
     { fieldId: "W1", label: "Широкая", toShow: true, tableWidth: 120 }, { fieldId: "W2", label: "Узкая", toShow: true }, { fieldId: "W3", label: "Скрытая", toShow: false }] } }] },
     (r) => (r.notes ?? []).some((n: string) => /sum to 120 % — Узкая get no width/.test(n))],
   ["bo_delete", { code: "mcp_probe_settle", confirm: true }, (r) => r.deleted === true],
-  ["rights_save", { code: "mcp_probe_records", field: "title", set: { edit: { author: true } } }, (r) => r.rights.edit.author === true && r.rights.view === "all" && r.chosenAccessRight === true],
+  ["rights_save", { code: "mcp_probe_records", field: "title", set: { edit: { author: true } } }, (r) => r.rights.edit.default.author === true && r.rights.view.default === "all" && r.chosenAccessRight === true],
   ["rights_save", { code: "mcp_probe_records", set: { view: "all", edit: "all" } }, (r) => r.chosenAccessRight === "stays on" && /cannot be turned off/.test(r.note) && !r.mismatch?.length && r.rights.view === "all"],
-  ["rights_save", { code: "mcp_probe_records", field: "title", set: { edit: "all" } }, (r) => r.chosenAccessRight === false && r.rights.edit === "all"],
+  ["rights_save", { code: "mcp_probe_records", field: "title", set: { edit: "all" } }, (r) => r.chosenAccessRight === false && r.rights.edit.default === "all"],
   ["rights_read", { menu: "mcp_menu" }, (r) => r.rights.view === "all" && !("edit" in r.rights)],
   ["rights_save", { menu: "mcp_menu", set: { view: { groups: ["Менеджеры"] } }, dryRun: true }, (r) => r.dryRun && r.body.view.orgUnitToAdd.length === 1 && r.body.view.accessForAll === false],
   // menu (R6) and record filters (§4): a GROUP + a BO item, views, icon check, rights on the item, filters tried and saved, deleted
@@ -726,7 +727,7 @@ const steps: [string, unknown, (r: any) => boolean][] = [
   ["bo_create", { group: "Бизнес-объект", name: "MCP probe rights", code: "mcp_probe_rights", window: false, fields: [
     { label: "Название", type: "INPUT_TEXT", code: "title" }, { label: "Служебное", type: "INPUT_TEXT", code: "svc", tab: "Системные" }] },
     (r) => r.notes.some((n: string) => /tab «Системные» closed/.test(n))],
-  ["rights_read", { code: "mcp_probe_rights", tab: "Системные" }, (r) => r.rights.view === "nobody"],
+  ["rights_read", { code: "mcp_probe_rights", tab: "Системные" }, (r) => r.rights.view.default === "nobody"],
   // PROGRESS_BAR steps: minted ids (a step without one breaks the save), an edit keeps the id of a step by its code; unknown keys refused
   ["bo_fields_save", { code: "mcp_probe_rights", window: false, add: [{ label: "Этапы", type: "PROGRESS_BAR", code: "stage", steps: ["Начало", { label: "Конец", code: "end" }] }] },
     (r) => r.added.length === 1 && r.fields.some((f: any) => f.code === "stage")],
@@ -944,7 +945,8 @@ return bad;
 };
 // the import modes have rows and stands of their own: a package of rights reaches every right of its holders, so other rows would show up in theirs
 const runtimes = ["node", "bun"].filter((r) => Bun.which(r));
-const failures = await Promise.all([...runtimes.map(cycle), runParts("import modes", importModeParts, runtimes[0], "dist/mcp-test/import-modes", firstPort + 2)]);
+const failures = await Promise.all([...runtimes.map(cycle), runParts("import modes", importModeParts, runtimes[0], "dist/mcp-test/import-modes", firstPort + 2),
+  runParts("script overrides", { "every listed setting": overrideSteps }, runtimes[0], "dist/mcp-test/script-overrides", firstPort + 2 + Object.keys(importModeParts).length)]);
 if (failures.some(Boolean)) process.exit(1);
 // archive_lint needs no stand: the packed copies below run in a home of their own
 const env = { ...Bun.env, HOME: `${process.cwd()}/dist/mcp-test/home` };

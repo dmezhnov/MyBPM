@@ -18,7 +18,7 @@ and the links at the top of each file open the files that hold the sections it n
 - `references/02-0U.8-mybpm-stand-mcp-server.md`: 0U.8 The mybpm-stand MCP server
 - `references/03-1-request-conventions.md`: 1. Request conventions
 - `references/04-2-working-method-user-rules.md`: 2. Working method (user's rules)
-- `references/05-3-access-rights.md`: 3. Access rights; UI; API
+- `references/05-3-access-rights.md`: 3. Access rights; UI; Defaults a script may override; API
 - `references/06-4-sidebar-menu-controller-v2.md`: 4. Sidebar menu; Menu in the UI [C]; Menu icon catalogue [C]; Menu-item rights; Record filters (bracket filters)
 - `references/07-5-structure-archive-mybpm-zip.md`: 5. Structure archive (.mybpm.zip); Route; Import tab; Import is TWO-PHASE; Import through the API; The dry run as a VALIDATOR; Verifying an import through the API (no screenshots); Export tab; Checking the result of a structure import
 - `references/08-5b-creating-bo-constructor-no.md`: 5b. Creating a BO in the constructor; Where the create controls live; The constructor screen; The same thing through the API; 5c. The matrix «4 routes × 5 object kinds»; 5d. The matrix «4 routes × 5 object kinds»; 5e. The matrix «4 routes × 5 object kinds»
@@ -39,7 +39,7 @@ and the links at the top of each file open the files that hold the sections it n
 
 ## Is this copy the latest? — once per conversation, first
 
-This copy of the skill is version **1.5.92**. Before the first answer of a conversation:
+This copy of the skill is version **1.5.93**. Before the first answer of a conversation:
 
 - the `mybpm-stand` MCP tools connected → nothing to fetch: the server compares itself with the latest
   release, and its first answer (and every `stand_list`) carries a «NOTE for the assistant» when a newer one is
