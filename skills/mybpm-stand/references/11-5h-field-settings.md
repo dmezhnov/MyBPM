@@ -28,6 +28,7 @@ popover. Its checkboxes map one-to-one onto keys of the field DTO:
 | Показывать в календаре (`DATE`, `FULL_DATE`, `PERIOD`, `PERIOD_TIME`) | `needShowToCalendar` |
 | Отслеживать статус (same types) | `needTrackStatus` — plus two NEW fields, see «Six more gear flags» below |
 
+- «Необходимо заполнить» and «Только для чтения» are defaults: a script of the record may override them (§3 «Defaults a script may override»).
 - **Ticking «Необходимо заполнить» GREYS OUT «Только для чтения»** and the other way round — the UI
   enforces what `MYBPM-IMPORTS.md` §0.5 states as a rule: required + readonly cannot both be true.
 - The tab «Поведение» holds the per-type extras; for a text field they are «Ограничения вводимых

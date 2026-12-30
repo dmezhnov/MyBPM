@@ -46,7 +46,9 @@ const applied = (modes: object, ok: Check = () => true): Step => ["import_apply"
 const refuses = (modes: object, ...names: RegExp[]): Step => ["import_apply", { importId, description: "mcp modes", ...modes }, refused(...names)];
 const rolledBack = (ok: Check = () => true, more = {}): Step => ["import_rollback", { importId, confirm: true, ...more }, (r) => r.log.status === "ROLLED_BACK" && ok(r)];
 /** The action `action` of a place reads exactly `want`. */
-const reads = (at: object, want: unknown, action = "view"): Step => ["rights_read", { ...("menu" in at ? {} : { code: "imp_rights" }), ...at }, (r) => Bun.deepEquals(r.rights[action], want)];
+/** A right without its mark of a default (tools/script-overrides.ts). */
+const plain = (right: any) => right?.default ?? right;
+const reads = (at: object, want: unknown, action = "view"): Step => ["rights_read", { ...("menu" in at ? {} : { code: "imp_rights" }), ...at }, (r) => Bun.deepEquals(plain(r.rights[action]), want)];
 const saves = (at: object, set: object, ok: Check = () => true): Step => ["rights_save", { ...("menu" in at ? {} : { code: "imp_rights" }), ...at, set }, (r) => !r.mismatch?.length && ok(r)];
 /** The fields of imp_rights are exactly these. */
 const fields = (...codes: string[]): Step => ["bo_read", { code: "imp_rights", raw: true }, (r) => same(r.formFields.map((f: any) => f.code ?? f.nativeFieldType), ...codes)];
@@ -101,7 +103,7 @@ const rightsLines: Step[] = [
   analyzed("bare"),
   applied({ rightsMode: "UPSERT" }, (r) => opens(r, MAIN + FINAL, SYSTEM + FINAL) && putBack(r, CREATED)),
   reads({ tab: "tab_main" }, "all"), reads({ field: "CREATED_AT" }, MANAGERS),
-  saves({ tab: "tab_main" }, { view: MANAGERS }, (r) => r.was.view === "all"), saves({ tab: "tab_system" }, { view: "nobody" }),
+  saves({ tab: "tab_main" }, { view: MANAGERS }, (r) => plain(r.was.view) === "all"), saves({ tab: "tab_system" }, { view: "nobody" }),
 
   // a rights line alone takes the view from a user and from the author: shown, refused without a mode; the stand has no mode for such a line but UPSERT
   ...uploaded("narrow", NARROW, (r) => same(r.rights.imp_rights.takes, ...LOSERS) && r.rights.imp_rights.by === "line" && !r.rights.imp_rights.wiped && /rights\.\*\.takes.*show the user/.test(r.next)),
@@ -132,7 +134,7 @@ const rightsLines: Step[] = [
   ["import_rollback", { importId }, (r) => r.preview.canRollback && same(r.notUndone, ...TABS_UNDONE)],
   rolledBack((r) => putBack(r, "FIELD · Создано · view · Аудит") && same(r.notUndone, ...TABS_UNDONE)),
   reads({ tab: "tab_main" }, { groups: ["Аудит"] }), reads({ field: "CREATED_AT" }, { groups: ["Аудит"] }),
-  saves({ tab: "tab_main" }, { view: MANAGERS }, (r) => Bun.deepEquals(r.was, { view: { groups: ["Аудит"] } })), saves({ field: "CREATED_AT" }, { view: MANAGERS }),
+  saves({ tab: "tab_main" }, { view: MANAGERS }, (r) => Bun.deepEquals(r.was, { view: { default: { groups: ["Аудит"] } } })), saves({ field: "CREATED_AT" }, { view: MANAGERS }),
   // the same rights line without the BO line: the rule of the system field comes and goes with the import, the rules of the tabs do nothing
   ...uploaded("alone", [rightsFull(AUDIT), GROUP_LINE, ADMIN_LINE, AUDIT_LINE], ({ rights: { imp_rights: x } }) => same(x.takes, CREATED) && !x.wiped
     && x.nothing.length === 2 && x.nothing.every((n: string) => /^TAB · tabs\/tab_\w+ · view - the archive has no BO line with the TAB_GROUP tabs/.test(n))),
@@ -207,7 +209,7 @@ const packagesAndMenu: Step[] = [
 
   // a department holds rights too: shown, and named when a save drops it
   saves({}, { edit: { ...MANAGERS, departments: ["Продажи"] } }), reads({}, { ...MANAGERS, departments: ["Продажи"] }, "edit"),
-  saves({}, { edit: MANAGERS }, (r) => Bun.deepEquals(r.was, { edit: { ...MANAGERS, departments: ["Продажи"] } })),
+  saves({}, { edit: MANAGERS }, (r) => Bun.deepEquals(r.was, { edit: { default: { ...MANAGERS, departments: ["Продажи"] } } })),
 ];
 
 const fieldsAndUnits: Step[] = [

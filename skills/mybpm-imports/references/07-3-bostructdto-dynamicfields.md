@@ -77,6 +77,8 @@ A widget DTO carries `widgetType` and a **null** `type`; a native one carries `n
 
 ### Field flags
 
+`isRequired` and `isReadonly` are defaults: a script of the record may override them (§7 «Defaults a script may override»).
+
 `isUnique`, `isRequired`, `isReadonly` (**never required + readonly together** — the record cannot be
 saved), `isSystem`, `tableColToShow` (shown as a registry column), `tableColOrderIndex` (**not** an
 export switch), `removeType`, `hideLabel`, `chosenAccessRight` (individual rights set),

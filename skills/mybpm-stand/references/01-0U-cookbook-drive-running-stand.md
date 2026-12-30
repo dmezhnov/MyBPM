@@ -689,6 +689,7 @@ lost ones again (step 6).
    (`load-field-structure` still lists every id in `tabIds`), and a group with no visible tab is missing from
    `v2/instance-form/load-field-structure` altogether `[C]`. **Hidden is not secret** `[C]`: the rule only filters what the form and the registry draw — a non-admin still reads the tab's values through the API by its tab id (`v2/business-object-instance/v2/load-boi-values` with `tabId`, `v2/instance-form/load-field-structure-tab` + `v2/instance-field-form/load-field-data-tab`). Never put a password, a key or a personal secret on «Системные». That is the hidden system tab «Системные»
    (`tab_system`) every form gets for its technical fields (`MYBPM-IMPORTS.md` §0.8a step 6).
+   VIEW and EDIT of a field, VIEW of a tab and EDIT of the BO are defaults a script may override (§3): read the scripts before concluding.
 7. **Verify** by calling `load-access-group` again and comparing — this is the one area where the UI
    silently sends nothing when it thinks nothing changed. What each subject really opens (field content,
    author, participants) is the table in §3 «What each subject opens» `[C]`; checking it needs a second,
